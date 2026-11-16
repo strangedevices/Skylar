@@ -1,0 +1,4 @@
+[submodule "firmware/third_party/esp-picotts"]
+	path = firmware/third_party/esp-picotts
+	url = https://github.com/DiUS/esp-picotts.git
+	shallow = true

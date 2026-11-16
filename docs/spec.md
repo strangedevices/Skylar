@@ -1,0 +1,198 @@
+# Skylar specification (draft 2, 16 Nov 2026)
+
+Skylar is an audio and imaging personal companion, an "Oni", built on the
+M5Stack StackChan with custom firmware. It is **fall-forward**: always useful
+and interactive on its own, and it reaches for more capable AI whenever a
+Wi-Fi backend or a USB tether is available. This document is the working spec.
+All three bench items from draft 1 are verified; results are in section 1.
+
+## 1. Decisions (settled 16 Nov 2026)
+
+1. **Button geometry.** 1 px border, two 39 px side columns, 240 px centre
+   panel, three buttons per column 79, 79 and 80 px tall.
+2. **Proximity.** The spatial map is designed for two sources: the head's
+   LTR-553 (near field, 2 to 10 cm) from day one, and a Grove VL53L1X
+   time-of-flight unit on PORT.A (to 4 m, facing forward) added later.
+3. **Full 360 yaw.** Required. Bench result (16 Nov): the servo reports a
+   valid angle only across a 256 degree arc (-128 to +128); the remaining
+   ~104 degrees is a dead zone where the BSP returns junk (clamped +/-1280,
+   0, or spurious values near 45 to 57). At velocity 300 the head turns about
+   125 degrees per second, so a full turn takes 2.9 s and the dead zone
+   lasts about 0.8 s. Skylar keeps its own heading: position moves inside the
+   arc, velocity rotation through the dead zone with the BMI270 gyro
+   integrating heading, and re-sync to the servo reading when it becomes
+   valid again (monotonic, not clamped, not 0).
+4. **Tethered mode.** A USB-C serial link to a host program on a laptop or
+   phone that supplies LLM, STT and TTS over a framed protocol. A LAN backend
+   over Wi-Fi is the same tier without the cable.
+5. **Online voice.** ElevenLabs Conversational AI and the OpenAI Realtime
+   API, both WebSocket, selected in settings.
+6. **Config file.** `/skylar.json` in the SD root.
+7. **Full-duplex audio.** Verified 16 Nov with M5Unified 0.2.x: Mic and
+   Speaker both stay enabled, a 1 s 16 kHz capture succeeded while a tone
+   played, and loopback playback worked. The mic hears the speaker loudly
+   (RMS 21800 against 98 in a quiet room), so the online agent path needs
+   acoustic echo cancellation; the ESP-SR audio front end provides AEC when
+   fed the playback reference channel.
+8. **Local TTS.** SVOX Pico via esp-picotts, verified 16 Nov on the CoreS3
+   (`firmware/bench-tts`, en-GB voice). Built with -O2 it runs at about
+   0.95x real time: a short greeting starts in 0.36 s, a 7.8 s sentence
+   starts in 1.5 s and finishes 1.8 s after its own length. Work area is
+   1.1 MB of PSRAM; the two language blobs (1 MB) are embedded in the app
+   image and read from flash. Skylar will pre-roll about one second of
+   audio before playback so speech is gapless, keep utterances short, and
+   pre-render fixed phrases to WAV on the SD card. Loading the blobs from SD
+   instead of embedding stays an option if the app image gets tight.
+9. **Screen chain.** Face, Recorder, Camera, Archive, Transcribe, Settings,
+   Log. Top-left on Face wraps to Log.
+10. **Power.** USB and battery used equally: two power profiles switched on
+    charger state. On battery: dimmer screen, Wi-Fi off when idle, no
+    look-around sweeps, torque released sooner.
+## 2. Tiers (fall forward)
+
+| Tier | Available when | Brings |
+|---|---|---|
+| Local | always | state-machine personality, MultiNet voice commands, Pico TTS and recorded phrases, recorder, camera, archive by date and tag, gimbal behaviours, proximity map |
+| Tethered | USB host program or LAN backend reachable | LLM conversation, STT, better TTS, image captioning, all through the host's keys |
+| Online | Wi-Fi with internet and keys in config | ElevenLabs or OpenAI voice agent, transcription, cloud vision, captions for the archive |
+
+The tier is detected continuously and shown by the border colour. Moving
+between tiers never interrupts a local function; a recording keeps going when
+Wi-Fi drops.
+
+## 3. Attention and activation
+
+Not a wake-word device. Skylar comes to attention on:
+
+- a click on the top touch sensor (Si12T, three zones, BSP decodes click and
+  forward/backward swipe);
+- a tap near the centre of the central panel on the face screen;
+- a very close proximity reading (threshold calibrated per unit).
+
+On attention Skylar: brightens the face, turns toward the stimulus if it can
+infer a direction (touch panel zone, screen touch position, or the most
+recent near reading in the proximity map), and enters Listening for a short
+window. MultiNet listens for commands during that window; the online agent is
+opened only in the online tier and only if the user chose it in settings.
+
+## 4. Screens
+
+Common layout on the 320x240 landscape display:
+
+- 1 px border on all four sides, colour = status: green online, amber
+  tethered, red local only; a rotating white dash pattern while working.
+- Left column x 1..39, right column x 280..318, centre panel x 40..279
+  (240 wide) by y 1..238 (238 tall).
+- Three buttons per column, 79 px tall. Top buttons cycle screens: top-left
+  goes to the previous screen, top-right to the next. The other four are per
+  screen.
+
+Screen chain (top-right advances; top-left on Face wraps to Log):
+
+1. **Face** (default). Animated Skylar Oni face: eyes that look in a
+   direction, mouth that speaks (phoneme-ish amplitude driven), expressions
+   (neutral, happy, curious, thinking, sleepy, alarmed). Tap centre =
+   attention. Touch left/right of centre turns the head that way. Side
+   buttons: mute, sleep, talk (online), snapshot.
+2. **Recorder.** Record and play audio (16 kHz mono WAV to SD), optional
+   image grab every N seconds into the same session folder. Buttons: record,
+   stop, play, grab interval.
+3. **Camera.** Live view from the GC0308, shutter, saves JPEG to the archive.
+4. **Archive.** Browse images and recordings by date and session; search by
+   date, tag and (online) caption text. Buttons: prev, next, tag, delete.
+5. **Transcribe** (online only). Pick a recording, send to ElevenLabs Scribe
+   or OpenAI transcription, show and save the text beside the audio.
+6. **Settings.** Wi-Fi selection from config, volume, brightness, provider
+   choice, servo home, proximity calibration, sleep timers.
+7. **Log** (last). Scrolling activity log, scrollable by drag, also written to
+   SD. Top-left from Face lands here.
+
+Every app screen is also a tool the assistant can call (start recording,
+take photo, find images from Tuesday, read battery) in tethered and online
+tiers.
+
+## 5. Offline personality: a state machine
+
+Designed together later. Starting skeleton:
+
+```
+Sleeping -> (attention) -> Waking -> Idle
+Idle -> (attention) -> Alert -> Listening -> (command) -> Acting -> Idle
+Idle -> (timer, nothing recording) -> LookingAround -> Idle
+Idle -> (long quiet) -> Drowsy -> Sleeping
+Any -> (battery low) -> LowPower
+Any -> (charging plugged) -> Charging overlay
+Acting covers Recording, Photographing, Playing, Speaking
+```
+
+Each state owns a face expression, a gimbal behaviour, an LED pattern, and the
+phrases Skylar may say. Phrases come from Pico TTS or recorded WAVs on SD.
+Voice commands (MultiNet7 English, custom phrase list) in Listening: record,
+stop, take a photo, look at me, look around, what time is it, go to sleep,
+louder, quieter, and app names.
+
+## 6. Gimbal and spatial model
+
+- Pitch: BSP range 0 to 90 degrees; Skylar clamps to 5 to 85.
+- Yaw: unrestricted. Position moves inside the BSP window, velocity rotation
+  beyond it, and a software heading estimate fused with the BMM150 compass
+  and BMI270 gyro. When the compass and the estimate disagree beyond a
+  threshold (someone turned the whole robot), the proximity map is marked
+  stale and a look-around is scheduled.
+- Manual: swipe the top sensor front to back = look up a little, back to
+  front = look down a little; press and hold the top sensor (600 ms) = look
+  down a little as a reliable fallback, since back-to-front swipes only land
+  about half the time (see hardware notes); touch on the face panel turns
+  toward the touch.
+- Proximity map: a ring (or coarse sphere) of cells keyed by heading and
+  pitch, each holding last proximity count and timestamp. Updated live in
+  the facing direction, decayed with age elsewhere. LookingAround sweeps to
+  refresh it. On attention Skylar checks the map for the nearest recent
+  reading to decide whether it is roughly facing the person.
+- Servo torque is released when idle (BSP auto release) to save power and
+  allow hand positioning; a manual move is detected through angle sync.
+
+## 7. SD card layout
+
+```
+/skylar.json            keys, provider choice, wifi list, device name
+/skylar/
+  prompts/              assistant system prompts and tool descriptions
+  voice/                recorded phrase WAVs, Pico language data
+  recordings/YYYY-MM-DD/HHMMSS/   audio.wav, grab_NNN.jpg, transcript.txt
+  images/YYYY-MM-DD/    photos, caption sidecar .txt
+  index/                archive index (one line per item, tags, captions)
+  memory/               conversation summaries, facts Skylar keeps
+  map/                  last proximity map and home heading
+  log/                  daily activity logs
+```
+
+The card is FAT32 and readable on a PC, so everything is plain files.
+
+## 8. Firmware architecture
+
+- PlatformIO, Arduino core 3.3 (espressif32 8.x), `m5stack/M5StackChan`
+  BSP on `M5Unified` / `M5GFX`, `ArduinoJson`, `IRremoteESP8266`,
+  `M5Unit-NFC` (pulled by the BSP), ESP_SR from the core.
+- Partition scheme `esp_sr_16`: two 3 MB OTA app slots, 6 MB SPIFFS,
+  3.9 MB model partition for MultiNet. Models flashed once per toolchain.
+- Tasks: UI (display and touch, core 1), Motion (BSP task), Audio capture
+  (mic to ring buffer, feeds recorder, MultiNet and the online agent),
+  Audio playback, Sensors (IMU, compass, proximity, battery), Network
+  (Wi-Fi, WebSocket agent, HTTP), Log.
+- A single `Context` struct holds tier, state, heading estimate, battery,
+  and is the only thing screens and the state machine read.
+
+## 9. Not in scope for the first build
+
+NFC and IR (hardware works, no use case yet), BLE, OTA updates, multi-user.
+
+## 10. Open research
+
+- Confirm esp-picotts builds in the Arduino environment and how long a
+  sentence takes to synthesise on the S3.
+- Measure servo current at the INA226 during fast yaw to size idle policies.
+- Test MultiNet7 accuracy with the ES7210 stereo mics and a custom command
+  list of about 15 phrases.
+- Check whether the FT6336 reports touch while the camera is streaming
+  (shared I2C bus load).

@@ -1,0 +1,15 @@
+{
+  "device_name": "Skylar",
+  "wifi": [
+    { "ssid": "my-phone-hotspot", "pass": "change-me" },
+    { "ssid": "home", "pass": "change-me" }
+  ],
+  "voice": {
+    "provider": "elevenlabs",
+    "elevenlabs": { "api_key": "", "agent_id": "" },
+    "openai": { "api_key": "", "model": "gpt-realtime" }
+  },
+  "audio": { "volume": 96 },
+  "display": { "brightness": 128 },
+  "gimbal": { "pitch_home": 45 }
+}

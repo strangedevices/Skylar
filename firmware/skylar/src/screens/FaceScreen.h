@@ -1,0 +1,30 @@
+// Face screen: the Skylar Oni face. Eyes look toward a target, blink, and the
+// mouth opens with a "speaking" level. Expression is a small enum for now.
+#pragma once
+#include "../ui/Screen.h"
+
+enum class Expression { Neutral, Happy, Curious, Thinking, Sleepy, Alert };
+
+class FaceScreen : public Screen {
+ public:
+  const char* name() const override { return "Face"; }
+  ButtonSpec button(Side side, int idx) const override;
+  void draw(LGFX_Sprite& p, uint32_t nowMs) override;
+  void onButton(Side side, int idx) override;
+  void onPanelRelease(int16_t x, int16_t y, bool wasClick) override;
+
+  void lookAt(float nx, float ny);         // -1..1, where the eyes point
+  void setExpression(Expression e, uint32_t holdMs = 0);
+  void setSpeaking(float level) { _speak = level; }
+  void attention();                        // tap on top sensor or centre
+  bool muted() const { return _muted; }
+
+ private:
+  float _lookX = 0, _lookY = 0, _curX = 0, _curY = 0;
+  float _speak = 0;
+  Expression _expr = Expression::Neutral, _base = Expression::Neutral;
+  uint32_t _exprUntil = 0;
+  uint32_t _nextBlink = 0, _blinkStart = 0;
+  bool _muted = false;
+  uint32_t _lastWander = 0;
+};
