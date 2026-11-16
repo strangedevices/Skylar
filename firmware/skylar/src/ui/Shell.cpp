@@ -96,6 +96,12 @@ void Shell::drawButton(Side side, int idx, bool pressed) {
 
 void Shell::drawColumns() {
   for (int i = 0; i < kButtonCount; ++i) {
+    if (current() && i > 0)
+      for (int sd = 0; sd < 2; ++sd) {
+        const char* l = current()->button(sd == 0 ? Side::Left : Side::Right, i).label;
+        strncpy(_lastLabel[sd][i], l ? l : "", sizeof _lastLabel[0][0] - 1);
+        _lastLabel[sd][i][sizeof _lastLabel[0][0] - 1] = 0;
+      }
     drawButton(Side::Left, i, _down && !_inPanel && _pressSide == Side::Left && _pressIdx == i);
     drawButton(Side::Right, i, _down && !_inPanel && _pressSide == Side::Right && _pressIdx == i);
   }
@@ -151,6 +157,15 @@ void Shell::handleTouch(uint32_t nowMs) {
 void Shell::update(uint32_t nowMs) {
   handleTouch(nowMs);
   drawBorder(nowMs);
+  // Labels can change on their own (play -> stop -> play), so compare them each pass.
+  if (!_columnsDirty && current()) {
+    for (int i = 1; i < kButtonCount && !_columnsDirty; ++i)
+      for (int sd = 0; sd < 2; ++sd) {
+        const char* l = current()->button(sd == 0 ? Side::Left : Side::Right, i).label;
+        char* slot = _lastLabel[sd][i];
+        if (strncmp(l ? l : "", slot, sizeof _lastLabel[0][0] - 1) != 0) { _columnsDirty = true; break; }
+      }
+  }
   if (_columnsDirty) drawColumns();
   if (!_frames || nowMs - _lastFrame < kFrameMs) return;
   _lastFrame = nowMs;

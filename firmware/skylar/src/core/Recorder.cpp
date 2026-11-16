@@ -4,6 +4,7 @@
 #include "Log.h"
 #include "Camera.h"
 #include "Gimbal.h"
+#include "Archive.h"
 
 namespace {
 using Recorder::State;
@@ -212,7 +213,18 @@ bool Recorder::play(const char* path) {
   return true;
 }
 
-bool Recorder::playLast() { return lastPath[0] ? play(lastPath) : false; }
+bool Recorder::playLast() {
+  if (!lastPath[0]) {
+    // Nothing recorded since boot: fall back to the newest session on the card.
+    Archive::rescan();
+    for (const auto& it : Archive::items())
+      if (it.kind == Archive::Kind::Recording && it.bytes > 44) {
+        snprintf(lastPath, sizeof lastPath, "%s/audio.wav", it.path);
+        break;
+      }
+  }
+  return lastPath[0] ? play(lastPath) : false;
+}
 
 void Recorder::stopPlayback() {
   if (st != State::Playing) return;

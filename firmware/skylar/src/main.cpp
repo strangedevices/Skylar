@@ -12,6 +12,7 @@
 #include "screens/StubScreen.h"
 #include "screens/RecorderScreen.h"
 #include "screens/CameraScreen.h"
+#include "screens/ArchiveScreen.h"
 #include "core/Recorder.h"
 #include "core/Camera.h"
 
@@ -20,7 +21,7 @@ static FaceScreen faceScreen;
 static LogScreen logScreen;
 static RecorderScreen recorderScreen;
 static CameraScreen cameraScreen;
-static StubScreen archiveScreen("Archive", "browse and search, soon");
+static ArchiveScreen archiveScreen;
 static StubScreen transcribeScreen("Transcribe", "online only, soon");
 static StubScreen settingsScreen("Settings", "wifi, volume, soon");
 static bool sdOk = false;
@@ -136,6 +137,8 @@ void loop() {
     else if (ch == 'n') shell.next();
     else if (ch == 'p') shell.prev();
     else if (ch == 'h') Gimbal::home();
+    else if (ch == '>') archiveScreen.step(+1);
+    else if (ch == '<') archiveScreen.step(-1);
     else if (ch == 'q') Log::printStats();
     else if (ch == 'x') { static bool tr = false; tr = !tr; TopSensor::setTrace(tr); LOGF("zone trace %d", (int)tr); }
     else if (ch == 'H') { static bool hb = false; hb = !hb; faceScreen.holdHalfBlink(hb); LOGF("half blink hold %d", (int)hb); }

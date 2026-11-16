@@ -39,6 +39,7 @@ class Shell {
   uint32_t _lastBorder = 0;
   int _borderPhase = 0;
   bool _columnsDirty = true;
+  char _lastLabel[2][layout::kButtonCount][16] = {};   // labels as last drawn, per side and index
   // touch state
   bool _down = false;
   bool _inPanel = false;
