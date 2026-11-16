@@ -11,6 +11,7 @@
 #include "screens/LogScreen.h"
 #include "screens/StubScreen.h"
 #include "screens/RecorderScreen.h"
+#include "screens/CameraScreen.h"
 #include "core/Recorder.h"
 #include "core/Camera.h"
 
@@ -18,7 +19,7 @@ static Shell shell;
 static FaceScreen faceScreen;
 static LogScreen logScreen;
 static RecorderScreen recorderScreen;
-static StubScreen cameraScreen("Camera", "live view, soon");
+static CameraScreen cameraScreen;
 static StubScreen archiveScreen("Archive", "browse and search, soon");
 static StubScreen transcribeScreen("Transcribe", "online only, soon");
 static StubScreen settingsScreen("Settings", "wifi, volume, soon");

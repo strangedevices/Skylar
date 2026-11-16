@@ -105,7 +105,9 @@ Screen chain (top-right advances; top-left on Face wraps to Log):
    corrupt or pollute the mic), so the head is parked and Skylar is silent.*
 3. **Camera.** Live view from the GC0308, shutter, saves JPEG to the archive.
    The sensor is brought up per still (280 ms) because background streaming
-   drops lines under display load; live view pauses the face sprite.
+   drops lines under display load. *Built 16 Nov: live view scaled 0.75 into
+   the panel at 10 fps (no partial frames at that rate), shutter button and
+   tap-to-shoot, live/pause; the sensor is released on leaving the screen.*
 4. **Archive.** Browse images and recordings by date and session; search by
    date, tag and (online) caption text. Buttons: prev, next, tag, delete.
 5. **Transcribe** (online only). Pick a recording, send to ElevenLabs Scribe
