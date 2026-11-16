@@ -137,9 +137,14 @@ Acting covers Recording, Photographing, Playing, Speaking
 
 Each state owns a face expression, a gimbal behaviour, an LED pattern, and the
 phrases Skylar may say. Phrases come from Pico TTS or recorded WAVs on SD.
-Voice commands (MultiNet7 English, custom phrase list) in Listening: record,
-stop, take a photo, look at me, look around, what time is it, go to sleep,
-louder, quieter, and app names.
+Voice commands (MultiNet7 English, custom phrase list) in Listening: start
+recording, stop, take a photo/picture, look at me, look around, what time is
+it, go to sleep, louder/speak up, quieter, show your face, show the log, and
+the greetings hello/hi/hey skylar and hello there. *Built 17 Nov: a tap
+opens a 10 s window; "speak now" appears after ~1 s; the recogniser is fed
+at 70 % real time from a deep buffer (the model needs a whole core), so a
+command lands about 3 s after it is spoken. Four for four live. Speak from
+normal desk distance; within 10 cm the mics overload.*
 
 ## 6. Gimbal and spatial model
 

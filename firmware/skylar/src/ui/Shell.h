@@ -14,6 +14,7 @@ class Shell {
   void update(uint32_t nowMs);
   void setTier(Tier t);
   void setWorking(bool w);
+  void setFrameInterval(uint32_t ms) { _frameMs = ms; }
   void setFramesEnabled(bool e) { _frames = e; }
   void goTo(int index);
   void next() { goTo((_current + 1) % (int)_screens.size()); }
@@ -35,6 +36,7 @@ class Shell {
   Tier _tier = Tier::Local;
   bool _working = false;
   bool _frames = true;
+  uint32_t _frameMs = 66;
   uint32_t _lastFrame = 0;
   uint32_t _lastBorder = 0;
   int _borderPhase = 0;

@@ -7,6 +7,29 @@ static constexpr uint16_t kBg = TFT_BLACK;
 static constexpr uint16_t kEye = 0x3E5F;       // mid cyan (dimmer: less panel crosstalk on blink)
 static constexpr uint16_t kPupil = TFT_BLACK;
 static constexpr uint16_t kMouth = 0x3E5F;
+static constexpr uint16_t kHair = 0x780F;      // purple
+
+// Hair: vertical lines every third pixel from the panel top. In the middle they
+// reach half way down to the top of the eyes (eye top is y=68, so 34 px); the
+// bottom edge follows a circular arc through (0,0), (120,34), (240,0), so the
+// lines shrink to nothing at the panel edges where the button columns begin.
+static void drawHair(LGFX_Sprite& p) {
+  static int16_t len[240];
+  static bool ready = false;
+  if (!ready) {
+    const float h = 34.0f, half = 120.0f;
+    const float R = (half * half + h * h) / (2.0f * h);     // 228.8
+    const float cy = h - R;
+    for (int x = 0; x < 240; ++x) {
+      float dx = x - half;
+      float v = R * R - dx * dx;
+      len[x] = v > 0 ? (int16_t)(cy + sqrtf(v) + 0.5f) : 0;
+    }
+    ready = true;
+  }
+  for (int x = 1; x < 240; x += 3)
+    if (len[x] > 0) p.drawFastVLine(x, 0, len[x], kHair);
+}
 
 ButtonSpec FaceScreen::button(Side side, int idx) const {
   if (side == Side::Left) return idx == 1 ? ButtonSpec{_muted ? "un mute" : "mute"} : ButtonSpec{"sleep"};
@@ -69,6 +92,7 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   if (_expr == Expression::Sleepy) blink = fminf(blink, 0.25f);
 
   p.fillScreen(kBg);
+  drawHair(p);
   // Eyes
   const int eyeY = 92, eyeDX = 56, eyeW = 44, eyeH = _expr == Expression::Alert ? 56 : 48;
   for (int s = -1; s <= 1; s += 2) {
@@ -90,6 +114,14 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   if (_expr == Expression::Curious || _expr == Expression::Thinking) {
     p.fillRect(120 - eyeDX - 22, eyeY - 40, 44, 5, kEye);
     p.fillRect(120 + eyeDX - 22, eyeY - 44 + (_expr == Expression::Thinking ? 6 : 0), 44, 5, kEye);
+  }
+  // Listening indicator along the bottom: grey while the front end settles, cyan when it is time to speak.
+  if (_listenState) {
+    uint16_t c = _listenState == 2 ? kEye : TFT_DARKGREY;
+    p.drawRoundRect(30, 222, 180, 12, 6, c);
+    if (_listenState == 2) { int w = (int)(_listenLevel * 176); if (w > 176) w = 176; p.fillRoundRect(32, 224, w, 8, 4, c); }
+    p.setFont(&fonts::Font0); p.setTextSize(1); p.setTextDatum(middle_center); p.setTextColor(c, kBg);
+    p.drawString(_listenState == 2 ? "speak now" : "listening...", 120, 214);
   }
   // Mouth
   int my = 170, mw = 70, mh = 6 + (int)(_speak * 30);

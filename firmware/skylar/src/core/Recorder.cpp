@@ -5,6 +5,7 @@
 #include "Camera.h"
 #include "Gimbal.h"
 #include "Archive.h"
+#include "Listen.h"
 
 namespace {
 using Recorder::State;
@@ -163,6 +164,7 @@ bool Recorder::startRecording() {
   strncpy(lastPath, p, sizeof lastPath - 1);
   // Powered but idle servos put a periodic ~5 kHz chirp into the mic path
   // (bench 16 Nov: gone with servo power off). The head is parked while recording.
+  Listen::stop();
   Gimbal::setPowered(false);
   M5.Speaker.end();
   M5.Mic.end();

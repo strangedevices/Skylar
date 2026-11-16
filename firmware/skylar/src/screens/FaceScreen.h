@@ -17,6 +17,7 @@ class FaceScreen : public Screen {
   void setExpression(Expression e, uint32_t holdMs = 0);
   void setSpeaking(float level) { _speak = level; }
   void attention();                        // tap on top sensor or centre
+  void setListening(int state, float level) { _listenState = state; _listenLevel = level; }   // 0 off, 1 settling, 2 speak now
   bool muted() const { return _muted; }
   void holdHalfBlink(bool on) { _holdHalfBlink = on; }   // debug: freeze eyes half closed
 
@@ -29,4 +30,5 @@ class FaceScreen : public Screen {
   bool _muted = false;
   uint32_t _lastWander = 0;
   bool _holdHalfBlink = false;
+  int _listenState = 0; float _listenLevel = 0;
 };

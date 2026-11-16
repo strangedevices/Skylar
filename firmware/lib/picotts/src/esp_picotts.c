@@ -14,6 +14,7 @@
 #include "esp_picorsrc.h"
 #include "esp_log.h"
 #include "esp_partition.h"
+#include "esp_timer.h"   // SKYLAR: periodic yield
 #include "esp_heap_caps.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -223,6 +224,14 @@ static void esp_pico_run(void *arg)  // SKYLAR: named parameter
             pico_getData(picoEngine, outbuf, sizeof(outbuf), &bytes, &type);
           if (bytes > 0)
             outputCb(outbuf, bytes/2);
+          // SKYLAR: this task runs at low priority on one core and would otherwise
+          // never let that core's idle task feed the task watchdog. Yield one tick
+          // every 40 ms of wall time (about 2% of throughput).
+          {
+            static int64_t lastYield = 0;
+            int64_t nowUs = esp_timer_get_time();
+            if (nowUs - lastYield > 40000) { vTaskDelay(1); lastYield = esp_timer_get_time(); }
+          }
         } while (status == PICO_STEP_BUSY);
         if (status != PICO_STEP_IDLE)
         {

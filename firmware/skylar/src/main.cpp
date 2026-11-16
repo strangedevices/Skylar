@@ -15,6 +15,9 @@
 #include "screens/ArchiveScreen.h"
 #include "core/Recorder.h"
 #include "core/Camera.h"
+#include "core/Speech.h"
+#include "core/Listen.h"
+#include "core/sr/sky_sr.h"
 
 static Shell shell;
 static FaceScreen faceScreen;
@@ -25,6 +28,43 @@ static ArchiveScreen archiveScreen;
 static StubScreen transcribeScreen("Transcribe", "online only, soon");
 static StubScreen settingsScreen("Settings", "wifi, volume, soon");
 static bool sdOk = false;
+static uint32_t listenUntil = 0;
+
+static void openListening() {
+  if (Recorder::state() != Recorder::State::Idle || Speech::isSpeaking()) return;
+  if (Listen::start()) { listenUntil = millis() + 10000; faceScreen.setExpression(Expression::Curious, 8000); }
+}
+
+static void speakTime() {
+  auto dt = M5.Rtc.getDateTime();
+  char s[64];
+  if (dt.date.year < 2024) strcpy(s, "I do not know the time yet. I have not been online.");
+  else {
+    int h = dt.time.hours % 12; if (h == 0) h = 12;
+    snprintf(s, sizeof s, "It is %d %02d %s.", h, dt.time.minutes, dt.time.hours < 12 ? "A M" : "P M");
+  }
+  Speech::say(s);
+}
+
+static void handleCommand(int cmd) {
+  LOGF("command: %s (phrase %d)", Listen::cmdName(cmd), Listen::lastPhraseId());
+  faceScreen.setExpression(Expression::Happy, 1200);
+  switch (cmd) {
+    case Listen::CMD_RECORD: Speech::say("Recording."); shell.goTo(1); Recorder::startRecording(); break;   // speech refused once recording; order matters
+    case Listen::CMD_STOP: if (Recorder::state() == Recorder::State::Recording) { Recorder::stopRecording(); Speech::say("Stopped."); } else Speech::stop(); break;
+    case Listen::CMD_PHOTO: Recorder::grabNow(); Speech::say("Got it."); break;
+    case Listen::CMD_LOOK_AT_ME: Gimbal::home(); faceScreen.lookAt(0, 0); break;
+    case Listen::CMD_LOOK_AROUND: Speech::say("Looking around is not ready yet."); break;
+    case Listen::CMD_TIME: speakTime(); break;
+    case Listen::CMD_SLEEP: Speech::say("Good night."); faceScreen.setExpression(Expression::Sleepy, 10000); break;
+    case Listen::CMD_LOUDER: Speech::setVolume(255); Speech::say("Louder."); break;
+    case Listen::CMD_QUIETER: Speech::setVolume(150); Speech::say("Quieter."); break;
+    case Listen::CMD_FACE: shell.goTo(0); break;
+    case Listen::CMD_LOG: shell.goTo(6); break;
+    case Listen::CMD_HELLO: Speech::say("Hello. I am Skylar."); break;
+    default: break;
+  }
+}
 
 static void dumpBase64(const char* path) {
   File f = SD.open(path, FILE_READ);
@@ -53,6 +93,9 @@ static void mountSd() {
 
 void setup() {
   M5StackChan.begin();
+  // The UI loop must win over the ESP-SR feed/detect tasks (priority 5): it is
+  // light (touch polling, a face frame every 66-125 ms) and they take the rest.
+  vTaskPrioritySet(nullptr, 6);
   Serial.begin(115200);
   // Native USB CDC: with a PC attached but no terminal reading, every write
   // blocks until its timeout (default 100 ms). A tap logs several lines, so
@@ -74,6 +117,8 @@ void setup() {
   Recorder::begin();
   LOGF("mic: magnification %d, spk rate %lu", (int)M5.Mic.config().magnification, (unsigned long)M5.Speaker.config().sample_rate);
   Camera::begin();
+  Speech::begin();
+  Listen::begin();
   TopSensor::begin();
 
   shell.addScreen(&faceScreen);
@@ -106,7 +151,7 @@ void loop() {
   t0 = micros();
   t0 = micros();
   switch (TopSensor::update(now)) {
-    case TopSensor::Event::Click: faceScreen.attention(); shell.goTo(0); break;
+    case TopSensor::Event::Click: faceScreen.attention(); shell.goTo(0); openListening(); break;
     case TopSensor::Event::SwipeForward: Gimbal::nudgePitch(+10); break;
     case TopSensor::Event::SwipeBackward: Gimbal::nudgePitch(-10); break;
     case TopSensor::Event::Hold: Gimbal::nudgePitch(-10); break;   // reliable fallback for look down
@@ -115,7 +160,32 @@ void loop() {
   profAdd(1, t0);
   t0 = micros(); Recorder::update(now); profAdd(2, t0);
   t0 = micros(); Camera::update(now); Log::update(now); profAdd(3, t0);
-  faceScreen.setSpeaking(Recorder::state() == Recorder::State::Playing ? Recorder::level() : 0);
+  t0 = micros(); Speech::update(now); profAdd(3, t0);
+  {
+    Listen::update(now);
+    static bool armed = false;
+    if (Listen::cueDue()) { armed = true; faceScreen.setExpression(Expression::Alert, 600); LOGF("listen: speak now"); }
+    if (!Listen::isListening()) armed = false;
+    faceScreen.setListening(Listen::isListening() ? (armed ? 2 : 1) : 0, Listen::level() * 8.0f);
+    int cmd; auto ev = Listen::poll(cmd);
+    if (ev == Listen::Event::Command) { Listen::stop(); handleCommand(cmd); }
+    else if (ev == Listen::Event::Timeout) { Listen::stop(); LOGF("listen: timeout"); }
+    if (Listen::isListening() && now > listenUntil) {
+      static uint32_t drainUntil = 0;
+      if (now <= listenUntil + 1) drainUntil = now + 6000;
+      Listen::closeMic();
+      if (Listen::isDrained() || now > drainUntil) { Listen::stop(); LOGF("listen: window expired"); }
+    }
+  }
+  faceScreen.setSpeaking(Speech::isSpeaking() ? Speech::level() : (Recorder::state() == Recorder::State::Playing ? Recorder::level() : 0));
+  // While listening, recognition needs nearly all of core 1: the UI loop steps
+  // back (priority below the SR tasks, slow frames, longer sleeps) for the window.
+  {
+    static bool stepped = false;
+    bool lst = Listen::isListening();
+    if (lst != stepped) { stepped = lst; vTaskPrioritySet(nullptr, lst ? 4 : 6); }
+    shell.setFrameInterval(lst ? 250 : 66);
+  }
   t0 = micros(); shell.update(now); profAdd(4, t0);
 
   static uint32_t lastTick = 0;
@@ -133,10 +203,35 @@ void loop() {
     else if (ch == 'o') shell.setTier(Tier::Online);
     else if (ch == 't') shell.setTier(Tier::Tethered);
     else if (ch == 'l') shell.setTier(Tier::Local);
-    else if (ch == 'a') { faceScreen.attention(); shell.goTo(0); }
+    else if (ch == 'a') { faceScreen.attention(); shell.goTo(0); openListening(); }
     else if (ch == 'n') shell.next();
     else if (ch == 'p') shell.prev();
     else if (ch == 'h') Gimbal::home();
+    else if (ch == 'K') openListening();
+    else if (ch == 'V') { SD.remove("/skylar/replay.wav"); bool ok = SD.rename("/skylar/listen-debug.wav", "/skylar/replay.wav"); LOGF("kept debug wav as replay.wav: %d", (int)ok); }
+    else if (ch == 'v') { static bool rp = false; rp = !rp; Listen::setReplay(rp ? "/skylar/replay.wav" : "", 1000); }
+    else if (ch >= '5' && ch <= '8') { int k = ch - '5'; Listen::setExperiment(k & 1, k & 2); }
+    else if (ch == '9') { static bool np = false; np = !np; Listen::setNoPause(np); }
+    else if (ch == 'C') {                          // C:<id>:<phrase>  |  C:clear  |  C:apply  |  C:defaults
+      String line = Serial.readStringUntil('\n'); line.trim();
+      if (line.startsWith(":")) line = line.substring(1);
+      if (line == "clear") Listen::clearScratch();
+      else if (line == "apply") Listen::applyCommands(false);
+      else if (line == "defaults") Listen::applyCommands(true);
+      else { int sep = line.indexOf(':'); if (sep > 0) Listen::addScratch(line.substring(0, sep).toInt(), line.substring(sep + 1).c_str()); }
+    }
+    else if (ch == 'R' && Serial.peek() == ':') {   // R:<path>  replay that file on the next window; R: alone = mic
+      Serial.read(); String path = Serial.readStringUntil('\n'); path.trim();
+      Listen::setReplay(path.c_str(), 1000);
+    }
+    else if (ch == 'X' && Serial.peek() == ':') { Serial.read(); String path = Serial.readStringUntil('\n'); path.trim(); dumpBase64(path.c_str()); }
+    else if (ch == 'T' && Serial.peek() == ':') { Serial.read(); String v = Serial.readStringUntil('\n'); sky_sr_set_threshold(v.toFloat()); }
+    else if (ch == 'I') sky_sr_info();
+    else if (ch == 'Z') { static bool dw = false; dw = !dw; Listen::setDebugWav(dw); }
+    else if (ch == 'M') { static int g = 2; g = g == 2 ? 4 : (g == 4 ? 1 : 2); Listen::setFillGain(g); }
+    else if (ch == 'Y') { File f = SD.open("/skylar/listen-debug.wav"); if (f) { f.close(); dumpBase64("/skylar/listen-debug.wav"); } else Serial.println("no debug wav"); }
+    else if (ch == 's') Speech::say("Hello, I am Skylar. It is good to see you.");
+    else if (ch == 'S') Speech::say("I can record what I hear, take pictures, and remember where things are. Touch the top of my head when you want my attention.");
     else if (ch == '>') archiveScreen.step(+1);
     else if (ch == '<') archiveScreen.step(-1);
     else if (ch == 'q') Log::printStats();
@@ -172,14 +267,32 @@ void loop() {
     }
     else if (ch == 'm') { static bool fast = false; fast = !fast; TopSensor::setFastMode(fast); }
     else if (ch == 'r') { Serial.println("--- log dump ---"); for (int i = 0; i < Log::count(); ++i) Serial.println(Log::line(i)); Serial.println("--- end ---"); }
-    else if (ch == 'z') { static bool rel = true; rel = !rel; M5StackChan.Motion.setAutoTorqueReleaseEnabled(rel); LOGF("auto torque release %d", (int)rel); }
+    else if (ch == 'V') { SD.remove("/skylar/replay.wav"); bool ok = SD.rename("/skylar/listen-debug.wav", "/skylar/replay.wav"); LOGF("kept debug wav as replay.wav: %d", (int)ok); }
+    else if (ch == 'v') { static bool rp = false; rp = !rp; Listen::setReplay(rp ? "/skylar/replay.wav" : "", 1000); }
+    else if (ch >= '5' && ch <= '8') { int k = ch - '5'; Listen::setExperiment(k & 1, k & 2); }
+    else if (ch == '9') { static bool np = false; np = !np; Listen::setNoPause(np); }
+    else if (ch == 'C') {                          // C:<id>:<phrase>  |  C:clear  |  C:apply  |  C:defaults
+      String line = Serial.readStringUntil('\n'); line.trim();
+      if (line.startsWith(":")) line = line.substring(1);
+      if (line == "clear") Listen::clearScratch();
+      else if (line == "apply") Listen::applyCommands(false);
+      else if (line == "defaults") Listen::applyCommands(true);
+      else { int sep = line.indexOf(':'); if (sep > 0) Listen::addScratch(line.substring(0, sep).toInt(), line.substring(sep + 1).c_str()); }
+    }
+    else if (ch == 'R' && Serial.peek() == ':') {   // R:<path>  replay that file on the next window; R: alone = mic
+      Serial.read(); String path = Serial.readStringUntil('\n'); path.trim();
+      Listen::setReplay(path.c_str(), 1000);
+    }
+    else if (ch == 'X' && Serial.peek() == ':') { Serial.read(); String path = Serial.readStringUntil('\n'); path.trim(); dumpBase64(path.c_str()); }
+    else if (ch == 'T' && Serial.peek() == ':') { Serial.read(); String v = Serial.readStringUntil('\n'); sky_sr_set_threshold(v.toFloat()); }
+    else if (ch == 'I') sky_sr_info();
+    else if (ch == 'Z') { static bool rel = true; rel = !rel; M5StackChan.Motion.setAutoTorqueReleaseEnabled(rel); LOGF("auto torque release %d", (int)rel); }
     else if (ch == 'k') { M5StackChan.TouchSensor.recalibrate(); LOGF("top sensor recalibrated"); }
     else if (ch >= '0' && ch <= '7') { M5StackChan.TouchSensor.setSensitivity(SI12T_Type_Low, (SI12T_Sensitivity_Level)(ch - '0')); LOGF("top sensor sensitivity low/%c", ch); }
     else if (ch == 'T') M5StackChan.Motion.setTorqueEnabled(true);
     else if (ch == 'F') { static bool fr = true; fr = !fr; shell.setFramesEnabled(fr); LOGF("frames %d", (int)fr); }
     else if (ch == 'L') { static bool sl = true; sl = !sl; Log::setSdReady(sl && sdOk); LOGF("sd log %d", (int)sl); }
     else if (ch == 'B') { static int b = 128; b = b == 128 ? 255 : (b == 255 ? 64 : 128); M5StackChan.Display().setBrightness(b); LOGF("brightness %d", b); }
-    else if (ch == 'S') { M5.Speaker.end(); LOGF("speaker end"); }
     else if (ch == '[' || ch == ']' || ch == '}') { int b = ch == '[' ? 64 : (ch == ']' ? 128 : 255); M5StackChan.Display().setBrightness(b); LOGF("brightness %d", b); }
   }
   profAdd(5, t0);
@@ -193,5 +306,5 @@ void loop() {
     Serial.printf("prof last face draw %lu us, push %lu us\n", (unsigned long)Shell::lastDrawUs, (unsigned long)Shell::lastPushUs);
     profLoops = 0;
   }
-  delay(1);
+  delay(Listen::isListening() ? 10 : 3);
 }

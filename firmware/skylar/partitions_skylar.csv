@@ -1,0 +1,10 @@
+# Skylar partitions (16 MB flash). One 5 MB app slot (no OTA: ESP-SR + Pico make
+# the app ~4 MB), a data area, and the ESP-SR model partition at the same place
+# the stock esp_sr_16 scheme puts it so a flashed srmodels.bin keeps working.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x500000,
+spiffs,   data, spiffs,  0x510000, 0x700000,
+model,    data, spiffs,  0xC10000, 0x3E0000,
+coredump, data, coredump,0xFF0000, 0x10000,

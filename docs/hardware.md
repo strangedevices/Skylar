@@ -168,3 +168,59 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   flushing once a second costs ~1 ms per line.
 - Loop profile idle on the Face screen: 4 ms average, 33 ms worst (face draw
   8 ms + 240x238 sprite push 24 ms). BSP update 0.75 ms.
+
+## ESP-SR and Pico on the CoreS3, 16 Nov 2026
+- ESP-SR (MultiNet7 English quantised, AFE low-cost, VADNet, WakeNet9 "Hi ESP"
+  loaded but unused) links 2.8 MB into the app: total app ~4.06 MB, so the
+  firmware uses `partitions_skylar.csv` with one 5 MB app slot (no OTA) and
+  the model partition at 0xC10000 where `srmodels.bin` (3.3 MB) is flashed
+  once with esptool. SR init takes 1.3 s and 3.7 MB of PSRAM; 2.7 MB remains.
+- The recognition layer is fed through `sr_start`'s fill callback from
+  M5Unified's mic (16 kHz mono), not the Arduino I2S class. Commands are
+  plain English strings; the layer converts them to phonemes.
+- Task layout: SR feed+AFE on core 0 and detect on core 1, both priority 5;
+  they starve the Arduino loop (priority 1) on whichever core it is on, so
+  the loop runs at priority 6 and the face drops to 8 fps while listening.
+  Pico runs on core 0 at priority 1 (below M5Unified's speaker task, which
+  it starved at priority 5) and yields one tick every 40 ms so the task
+  watchdog on core 0's idle task does not fire during long sentences.
+- Speech first audio: ~1.0 s short phrase, ~1.8 s long sentence, with a 1 s
+  pre-roll. Listening window: 8 s or the recogniser's own 5.8 s timeout.
+- M5Unified mic `magnification` 16 turns the capture into full-scale garbage
+  (peak 32768 throughout); 4 is clean. Extra gain for the recogniser is
+  applied in Skylar's fill callback with 32-bit maths and clipping.
+- MultiNet misses speech in the first second of a window: the AFE needs a
+  noise baseline first. Replaying the same window audio with 1 s of silence
+  prepended recognised it. Skylar cues "speak now" ~0.9 s after the mic opens.
+  Debug tools: serial `Z` records each window to /skylar/listen-debug.wav,
+  `V` keeps it as replay.wav, `v` toggles replaying that file through the
+  recogniser instead of the mic, `M` cycles the extra fill gain.
+- Only the first listening window after boot recognised anything: the Arduino
+  ESP_SR layer never resets MultiNet, so a window that ends without a result
+  leaves the model mid-detection and later windows time out mid-phrase.
+  Skylar carries a prefixed copy of that layer (`src/core/sr/sky_sr.c`) that
+  resets MultiNet on the detect task when command mode is entered (the reset
+  must not race with detect()), plus a per-second trace. The feed is kept
+  running with room-level noise between windows rather than paused.
+- Replay from the card runs at about half real time because SD reads wait
+  behind the display's SPI pushes; the recogniser still copes.
+- Do not feed the front end synthetic noise between windows: its WebRTC noise
+  suppression adapts to it and then mangles real speech ("what time is it"
+  decoded as garbage after minutes of white-noise feed). With the feed paused
+  between windows and MultiNet reset on each one, the same file recognises
+  on every pass (prob 0.24-0.37). The model's decode of each window is logged
+  at close ("sr: at close heard ...") for phrase tuning; `T:<x>` sets the
+  detection threshold, `C:` lines edit commands, `R:<path>` replays a file.
+- Two feed bugs made every live decode garbage: the front end asks for
+  160-sample frames and the fill callback discarded the rest of each 512
+  mic chunk (model got a third of the audio); and MultiNet7 needs ~33 ms per
+  32 ms chunk on core 1, so a real-time feed overflowed the front end's ring.
+  Fix: partial chunk consumption, and the feed is paced to ~70 % real time
+  from a 14 s PSRAM ring that keeps draining after the mic closes. Result
+  arrives up to ~3 s after the phrase; the control phrase now scores 0.49.
+  The neural VAD is off (14 ms per chunk on the same core, not needed).
+- Speaking within ~10 cm overloads the MEMS mics: a greeting spoken close
+  captured as six seconds of full-scale noise. Normal desk distance is fine
+  (peaks 8-10k at gain 4). Greeting phrases "hi skylar" and "hey skylar"
+  score 0.40-0.57 on clean captures; bare "hello" is dropped (two syllables).
+  Detection threshold set explicitly to 0.35.

@@ -8,7 +8,6 @@ static constexpr uint16_t kBtnBg = 0x2124;
 static constexpr uint16_t kBtnPressed = 0x4A69;
 static constexpr uint16_t kBtnEdge = 0x39E7;
 static constexpr uint16_t kBtnText = TFT_WHITE;
-static constexpr uint32_t kFrameMs = 50;        // 20 fps
 static constexpr uint32_t kBorderMs = 80;
 
 uint32_t Shell::lastDrawUs = 0, Shell::lastPushUs = 0;
@@ -167,7 +166,7 @@ void Shell::update(uint32_t nowMs) {
       }
   }
   if (_columnsDirty) drawColumns();
-  if (!_frames || nowMs - _lastFrame < kFrameMs) return;
+  if (!_frames || nowMs - _lastFrame < _frameMs) return;
   _lastFrame = nowMs;
   Screen* s = current();
   if (!s) return;
