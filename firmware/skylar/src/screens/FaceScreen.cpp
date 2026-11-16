@@ -4,10 +4,9 @@
 #include <math.h>
 
 static constexpr uint16_t kBg = TFT_BLACK;
-static constexpr uint16_t kSkin = 0x2945;      // deep blue-grey face plate
-static constexpr uint16_t kEye = 0x7FFF;       // pale cyan
+static constexpr uint16_t kEye = 0x3E5F;       // mid cyan (dimmer: less panel crosstalk on blink)
 static constexpr uint16_t kPupil = TFT_BLACK;
-static constexpr uint16_t kMouth = 0x7FFF;
+static constexpr uint16_t kMouth = 0x3E5F;
 
 ButtonSpec FaceScreen::button(Side side, int idx) const {
   if (side == Side::Left) return idx == 1 ? ButtonSpec{_muted ? "un mute" : "mute"} : ButtonSpec{"sleep"};
@@ -56,21 +55,27 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   _curY += (_lookY - _curY) * 0.25f;
   if (nowMs > _nextBlink) { _blinkStart = nowMs; _nextBlink = nowMs + 2500 + (nowMs % 3000); }
   float blink = 1.0f;
-  if (nowMs - _blinkStart < 150) blink = fabsf((nowMs - _blinkStart) - 75) / 75.0f;
+  const uint32_t kBlinkMs = 240;
+  if (nowMs - _blinkStart < kBlinkMs) {
+    float t = (nowMs - _blinkStart) / (float)kBlinkMs;      // 0..1
+    float s = 1.0f - fabsf(t * 2.0f - 1.0f);                 // 0..1..0 triangle
+    blink = 1.0f - s * s * (3.0f - 2.0f * s);               // smoothstep ease
+  }
+  if (_holdHalfBlink) blink = 0.5f;
   if (_expr == Expression::Sleepy) blink = fminf(blink, 0.25f);
 
   p.fillScreen(kBg);
-  p.fillRoundRect(10, 8, 220, 222, 28, kSkin);
   // Eyes
   const int eyeY = 92, eyeDX = 56, eyeW = 44, eyeH = _expr == Expression::Alert ? 56 : 48;
   for (int s = -1; s <= 1; s += 2) {
     int ex = 120 + s * eyeDX, ey = eyeY;
     int h = (int)(eyeH * blink); if (h < 3) h = 3;
+    int r = std::min(h, eyeW) / 2;
     if (_expr == Expression::Happy) {
-      p.fillEllipse(ex, ey, eyeW / 2, h / 2, kEye);
-      p.fillEllipse(ex, ey + 10, eyeW / 2 + 2, h / 2, kSkin);     // crescent
+      p.fillRoundRect(ex - eyeW / 2, ey - h / 2, eyeW, h, r, kEye);
+      p.fillRoundRect(ex - eyeW / 2 - 2, ey - h / 2 + 10, eyeW + 4, h, r, kBg);   // crescent
     } else {
-      p.fillEllipse(ex, ey, eyeW / 2, h / 2, kEye);
+      p.fillRoundRect(ex - eyeW / 2, ey - h / 2, eyeW, h, r, kEye);
       int px = ex + (int)(_curX * 12), py = ey + (int)(_curY * 8);
       int pr = _expr == Expression::Curious ? 12 : 9;
       if (h > 10) p.fillCircle(px, py, pr, kPupil);
@@ -84,7 +89,7 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   }
   // Mouth
   int my = 170, mw = 70, mh = 6 + (int)(_speak * 30);
-  if (_expr == Expression::Happy) { p.fillEllipse(120, my, mw / 2, 14, kMouth); p.fillEllipse(120, my - 8, mw / 2, 12, kSkin); }
+  if (_expr == Expression::Happy) { p.fillRoundRect(120 - mw / 2, my - 14, mw, 28, 14, kMouth); p.fillRoundRect(120 - mw / 2, my - 20, mw, 24, 12, kBg); }
   else if (_expr == Expression::Thinking) p.fillRoundRect(120 - 18, my - 3, 36, 6, 3, kMouth);
   else if (_expr == Expression::Sleepy) p.fillRoundRect(120 - 10, my - 3, 20, 6, 3, kMouth);
   else p.fillRoundRect(120 - mw / 2, my - mh / 2, mw, mh, 4, kMouth);

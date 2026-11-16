@@ -25,6 +25,11 @@ void Gimbal::turnYawBy(int deltaDeg) {
   LOGF("gimbal: yaw -> %d", target);
 }
 
+void Gimbal::setPowered(bool on) {
+  M5StackChan.setServoPowerEnabled(on);
+  LOGF("gimbal: servo power %s", on ? "on" : "off");
+}
+
 void Gimbal::home() { M5StackChan.Motion.move(0, pitchHomeDeg * 10, 300); LOGF("gimbal: home"); }
 int Gimbal::yaw() { return M5StackChan.Motion.getCurrentYawAngle() / 10; }
 int Gimbal::pitch() { return M5StackChan.Motion.getCurrentPitchAngle() / 10; }

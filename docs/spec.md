@@ -4,7 +4,7 @@ Skylar is an audio and imaging personal companion, an "Oni", built on the
 M5Stack StackChan with custom firmware. It is **fall-forward**: always useful
 and interactive on its own, and it reaches for more capable AI whenever a
 Wi-Fi backend or a USB tether is available. This document is the working spec.
-All three bench items from draft 1 are verified; results are in section 1.
+Bench results are in section 1; items marked **[verify]** are still open.
 
 ## 1. Decisions (settled 16 Nov 2026)
 
@@ -28,13 +28,16 @@ All three bench items from draft 1 are verified; results are in section 1.
 5. **Online voice.** ElevenLabs Conversational AI and the OpenAI Realtime
    API, both WebSocket, selected in settings.
 6. **Config file.** `/skylar.json` in the SD root.
-7. **Full-duplex audio.** Verified 16 Nov with M5Unified 0.2.x: Mic and
-   Speaker both stay enabled, a 1 s 16 kHz capture succeeded while a tone
-   played, and loopback playback worked. The mic hears the speaker loudly
-   (RMS 21800 against 98 in a quiet room), so the online agent path needs
-   acoustic echo cancellation; the ESP-SR audio front end provides AEC when
-   fed the playback reference channel.
-8. **Local TTS.** SVOX Pico via esp-picotts, verified 16 Nov on the CoreS3
+7. **Full-duplex audio.** NOT available through M5Unified on the CoreS3.
+   The 16 Nov bench that "verified" it was misread: whenever the speaker is
+   running, the mic data is full-scale garbage (the two share the I2S clock
+   pins and M5Unified drives them from separate ports). A recording made with
+   the speaker stopped is clean. Skylar therefore runs the audio path
+   half-duplex: mic only while recording or listening, speaker only while
+   playing or speaking, switched by the Recorder. Online voice conversation
+   will need either turn-taking (agent speaks, then listens) or a custom
+   single-port full-duplex I2S driver for the ES7210 and AW88298, which is a
+   separate bench item. **[verify]**8. **Local TTS.** SVOX Pico via esp-picotts, verified 16 Nov on the CoreS3
    (`firmware/bench-tts`, en-GB voice). Built with -O2 it runs at about
    0.95x real time: a short greeting starts in 0.36 s, a 7.8 s sentence
    starts in 1.5 s and finishes 1.8 s after its own length. Work area is
@@ -96,8 +99,13 @@ Screen chain (top-right advances; top-left on Face wraps to Log):
    buttons: mute, sleep, talk (online), snapshot.
 2. **Recorder.** Record and play audio (16 kHz mono WAV to SD), optional
    image grab every N seconds into the same session folder. Buttons: record,
-   stop, play, grab interval.
+   stop, play, grab interval. *Built 16 Nov: gapless capture via a core-0
+   task, playback normalised to 75 % full scale, grabs every 5/15/60 s,
+   snap. While recording the speaker is stopped and servo power is cut (both
+   corrupt or pollute the mic), so the head is parked and Skylar is silent.*
 3. **Camera.** Live view from the GC0308, shutter, saves JPEG to the archive.
+   The sensor is brought up per still (280 ms) because background streaming
+   drops lines under display load; live view pauses the face sprite.
 4. **Archive.** Browse images and recordings by date and session; search by
    date, tag and (online) caption text. Buttons: prev, next, tag, delete.
 5. **Transcribe** (online only). Pick a recording, send to ElevenLabs Scribe

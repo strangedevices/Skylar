@@ -87,8 +87,11 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
 - Yaw feedback: valid over -128..+128 deg only; ~104 deg dead zone of junk
   readings (clamped +/-1280, 0, ~45-57). rotateYaw(300) turns ~125 deg/s.
   rotateYaw(+v) decreases the reported angle. Sketch: `firmware/bench-yaw`.
-- Full duplex: M5.Mic.record() works while M5.Speaker plays (16 kHz mono).
-  Mic picks up the speaker at RMS ~21800. Sketch: `firmware/bench-audio`.
+- Full duplex: WRONG on first reading. M5.Mic.record() returns data while
+  the speaker runs, but it is full-scale garbage (RMS ~19000, clipped,
+  ~6000 zero crossings/s in a quiet room). With the speaker stopped the mic is
+  clean. Mic and speaker are exclusive on the CoreS3 under M5Unified 0.3.0;
+  `firmware/bench-audio` is kept as the reproduction.
 - BSP build pulls M5Unified 0.3.0, M5GFX 0.3.0, IRremoteESP8266 2.9.0,
   M5Unit-NFC 0.1.2, M5UnitUnified 0.6.5. Cold build 3.5 min.
 - Pico TTS (esp-picotts, en-GB, -O2): ~0.95x real time, first audio 0.36 s
@@ -115,3 +118,42 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   change this. Keep the hand clear and land the finger before sliding.
 - Hold detection (press > 600 ms with intensity >= 2, no travel) is reliable
   and is mapped to "look down" as the fallback for the back-to-front swipe.
+
+## Camera and recorder findings, 16 Nov 2026
+- M5Unified 0.3.0 drives the internal I2C through the IDF i2c_master driver
+  on port 1. esp_camera_init with its own SCCB pins fails ("bus already
+  acquired") and then corrupts the heap. Setting `sccb_i2c_port = 1` with the
+  SCCB pins at -1 makes the camera share the existing bus handle: init 280 ms,
+  QVGA RGB565 frames immediate, frame2jpg at quality 80 in 75 ms (~12-15 KB),
+  and touch, PMIC and top sensor keep answering. No `In_I2C.release()`.
+- Left streaming in the background while the face sprite pushes at 20 fps
+  and the SD is being written, the camera loses lines ("FB-SIZE 138240 !=
+  153600", FB-OVF). Skylar therefore inits, warms one frame, grabs, encodes
+  and deinits for each still. A live view will need the face pushes paused.
+- The FT6336 returned one corrupt touch (y=1999) during a camera init; the
+  shell now drops out-of-range coordinates.
+- Mic capture needs its own task: with the main loop blocked by camera init
+  and SD writes, the two chunks M5Unified queues ran dry (7.1 s of audio from
+  8 s). A core-0 capture task with a 24-chunk (1.5 s) ring and the main loop
+  draining to SD gave 11.9 s from 12 s with zero drops. SD writes stay on the
+  main thread because the card shares the display's SPI bus.
+- First grab photo was correctly oriented and exposed for a lit room.
+
+## Mic noise sources, 16 Nov 2026 (WAV analysis over serial)
+- Speaker running => mic data is full-scale garbage. Half-duplex only.
+- Servo power on, servos idle => a ~5 kHz "cricket" chirp, 0.6 s bursts every
+  ~1.4 s at peak ~300 (quiet room floor ~70). With the face sprite pushes
+  stopped the chirp becomes continuous, so it is tied to how the servo supply
+  is loaded. Servo power off: bursts gone, floor RMS 26. Not caused by the SD
+  writes, the capture ring, the top sensor, auto angle sync, torque release
+  or the display. Skylar cuts servo power while recording.
+- Servo torque held on adds low-frequency hum (peak ~1700).
+- Tools: `W` dumps the last WAV as base64 over serial; analyse with the
+  scratch script (peak, clipping, RMS, zero-crossing rate per 200 ms).
+
+## Display crosstalk, 16 Nov 2026
+- A bright block that changes quickly (the blinking eye) shows a faint column
+  the block's width across the full screen height, only while it changes.
+  Nothing is drawn there (frozen half-blink shows no column). Mid-cyan eyes
+  (0x3E5F) and a 240 ms eased blink made it disappear. Keep large bright
+  areas from snapping between states; fade or ease them.

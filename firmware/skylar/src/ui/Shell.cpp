@@ -114,6 +114,8 @@ void Shell::handleTouch(uint32_t nowMs) {
   auto t = M5.Touch.getDetail();
   bool pressed = t.isPressed();
   int16_t x = t.x, y = t.y;
+  // The FT6336 occasionally returns garbage (seen y=1999); treat it as no touch.
+  if (pressed && (x < 0 || x >= kScreenW || y < 0 || y >= kScreenH)) pressed = false;
   Screen* s = current();
   if (pressed && !_down) {
     _down = true; _downAt = nowMs; _startX = _lastX = x; _startY = _lastY = y;
