@@ -11,6 +11,8 @@ static constexpr uint16_t kBtnText = TFT_WHITE;
 static constexpr uint32_t kFrameMs = 50;        // 20 fps
 static constexpr uint32_t kBorderMs = 80;
 
+uint32_t Shell::lastDrawUs = 0, Shell::lastPushUs = 0;
+
 void Shell::begin(LGFX_Device& display) {
   _d = &display;
   _panel.setPsram(true);
@@ -154,6 +156,10 @@ void Shell::update(uint32_t nowMs) {
   _lastFrame = nowMs;
   Screen* s = current();
   if (!s) return;
+  uint32_t a = micros();
   s->draw(_panel, nowMs);
+  uint32_t b = micros();
   _panel.pushSprite(_d, kPanelX, kPanelY);
+  uint32_t c = micros();
+  lastDrawUs = b - a; lastPushUs = c - b;
 }

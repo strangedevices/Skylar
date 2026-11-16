@@ -24,11 +24,15 @@ void FaceScreen::onPanelRelease(int16_t x, int16_t y, bool wasClick) {
   if (!wasClick) return;
   int cx = x - 120, cy = y - 119;
   if (abs(cx) < 40 && abs(cy) < 40) { LOGF("panel centre tap at %d,%d", x, y); attention(); return; }
-  // Touch away from the centre: look there and turn the head that way.
+  // Touch away from the centre: look there and move the head that way.
+  // Horizontal: up to 30 deg of yaw at the panel edge (right = negative yaw).
+  // Vertical: up to 15 deg of pitch at the top/bottom edge (top = look up).
   lookAt(cx / 120.0f, cy / 119.0f);
-  int yawDelta = (int)(-cx / 120.0f * 60.0f);   // touch on the right = turn right = negative yaw
-  Gimbal::turnYawBy(yawDelta);
-  LOGF("face: touch %d,%d -> yaw by %d", x, y, yawDelta);
+  int yawDelta = (int)(-cx / 120.0f * 30.0f);
+  int pitchDelta = (int)(-cy / 119.0f * 15.0f);
+  if (abs(cx) >= 20) Gimbal::turnYawBy(yawDelta);
+  if (abs(cy) >= 20) Gimbal::nudgePitch(pitchDelta);
+  LOGF("face: touch %d,%d -> yaw by %d, pitch by %d", x, y, yawDelta, pitchDelta);
 }
 
 void FaceScreen::attention() {

@@ -18,6 +18,7 @@ class Shell {
   void goTo(int index);
   void next() { goTo((_current + 1) % (int)_screens.size()); }
   void prev() { goTo((_current + (int)_screens.size() - 1) % (int)_screens.size()); }
+  static uint32_t lastDrawUs, lastPushUs;   // profiling
   Screen* current() { return _screens.empty() ? nullptr : _screens[_current]; }
 
  private:

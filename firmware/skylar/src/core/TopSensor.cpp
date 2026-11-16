@@ -10,7 +10,7 @@ float firstC = 0, lastC = 0;
 uint8_t zonesSeen = 0;            // bitmask of zones that read >= 1
 uint32_t downAt = 0;
 uint8_t lastMaxV = 0; float lastTravelV = 0;
-bool trace = true;
+bool trace = false;           // zone trace: set by TopSensor::setTrace
 uint8_t lastIn[3] = {0, 0, 0};
 
 bool centroid(const std::array<uint8_t, 3>& in, float& c) {
@@ -20,6 +20,8 @@ bool centroid(const std::array<uint8_t, 3>& in, float& c) {
   return true;
 }
 }  // namespace
+
+void TopSensor::setTrace(bool on) { trace = on; }
 
 void TopSensor::begin() {
   // Bench 16 Nov: low/3 (BSP default) picks up backlight and display noise as

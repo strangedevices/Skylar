@@ -52,6 +52,10 @@ static void mountSd() {
 void setup() {
   M5StackChan.begin();
   Serial.begin(115200);
+  // Native USB CDC: with a PC attached but no terminal reading, every write
+  // blocks until its timeout (default 100 ms). A tap logs several lines, so
+  // the UI felt a second late whenever the USB cable went to a computer.
+  Serial.setTxTimeoutMs(0);
   Log::begin();
   delay(200);
   LOGF("skylar boot, build %s %s", __DATE__, __TIME__);
@@ -83,11 +87,22 @@ void setup() {
   LOGF("ready: psram %u KB free, bat %d%%", (unsigned)(ESP.getFreePsram() / 1024), M5.Power.getBatteryLevel());
 }
 
+// Loop profiler: max and total microseconds per section, reported every 5 s.
+struct Prof { const char* name; uint32_t maxUs, totUs; };
+static Prof prof[] = { {"bsp.update", 0, 0}, {"topsensor", 0, 0}, {"recorder", 0, 0}, {"camera", 0, 0}, {"shell", 0, 0}, {"serial", 0, 0}, {"loop", 0, 0} };
+static uint32_t profLoops = 0, profLast = 0;
+static inline void profAdd(int i, uint32_t t0) { uint32_t d = micros() - t0; prof[i].totUs += d; if (d > prof[i].maxUs) prof[i].maxUs = d; }
+
 void loop() {
+  uint32_t tLoop = micros();
+  uint32_t t0 = micros();
   M5StackChan.update();          // also runs M5.update() for touch and power
+  profAdd(0, t0);
   uint32_t now = millis();
 
   // Top touch sensor: click = attention, swipes nudge pitch (direction mapping to be confirmed).
+  t0 = micros();
+  t0 = micros();
   switch (TopSensor::update(now)) {
     case TopSensor::Event::Click: faceScreen.attention(); shell.goTo(0); break;
     case TopSensor::Event::SwipeForward: Gimbal::nudgePitch(+10); break;
@@ -95,10 +110,11 @@ void loop() {
     case TopSensor::Event::Hold: Gimbal::nudgePitch(-10); break;   // reliable fallback for look down
     default: break;
   }
-  Recorder::update(now);
-  Camera::update(now);
+  profAdd(1, t0);
+  t0 = micros(); Recorder::update(now); profAdd(2, t0);
+  t0 = micros(); Camera::update(now); Log::update(now); profAdd(3, t0);
   faceScreen.setSpeaking(Recorder::state() == Recorder::State::Playing ? Recorder::level() : 0);
-  shell.update(now);
+  t0 = micros(); shell.update(now); profAdd(4, t0);
 
   static uint32_t lastTick = 0;
   if (now - lastTick >= 30000) {
@@ -107,6 +123,7 @@ void loop() {
   }
 
   // Serial test hooks: w = working border on/off, o/t/l = tier colours, a = attention
+  t0 = micros();
   while (Serial.available()) {
     char ch = (char)Serial.read();
     static bool working = false;
@@ -118,6 +135,8 @@ void loop() {
     else if (ch == 'n') shell.next();
     else if (ch == 'p') shell.prev();
     else if (ch == 'h') Gimbal::home();
+    else if (ch == 'q') Log::printStats();
+    else if (ch == 'x') { static bool tr = false; tr = !tr; TopSensor::setTrace(tr); LOGF("zone trace %d", (int)tr); }
     else if (ch == 'H') { static bool hb = false; hb = !hb; faceScreen.holdHalfBlink(hb); LOGF("half blink hold %d", (int)hb); }
     else if (ch == 'u') Gimbal::nudgePitch(+10);
     else if (ch == 'd') Gimbal::nudgePitch(-10);
@@ -159,5 +178,16 @@ void loop() {
     else if (ch == 'S') { M5.Speaker.end(); LOGF("speaker end"); }
     else if (ch == '[' || ch == ']' || ch == '}') { int b = ch == '[' ? 64 : (ch == ']' ? 128 : 255); M5StackChan.Display().setBrightness(b); LOGF("brightness %d", b); }
   }
-  delay(5);
+  profAdd(5, t0);
+  profAdd(6, tLoop);
+  profLoops++;
+  if (now - profLast >= 5000) {
+    profLast = now;
+    char line[200]; int n = snprintf(line, sizeof line, "prof %lu loops:", (unsigned long)profLoops);
+    for (auto& p : prof) { n += snprintf(line + n, sizeof line - n, " %s avg %lu max %lu |", p.name, (unsigned long)(p.totUs / (profLoops ? profLoops : 1)), (unsigned long)p.maxUs); p.maxUs = p.totUs = 0; }
+    Serial.println(line);
+    Serial.printf("prof last face draw %lu us, push %lu us\n", (unsigned long)Shell::lastDrawUs, (unsigned long)Shell::lastPushUs);
+    profLoops = 0;
+  }
+  delay(1);
 }

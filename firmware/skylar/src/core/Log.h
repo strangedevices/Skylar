@@ -14,4 +14,6 @@ int count();                       // lines currently held
 const char* line(int i);           // 0 = oldest held line
 uint32_t revision();               // increments on every new line
 void setSdReady(bool ready);
+void printStats();
+void update(uint32_t nowMs);       // flushes the SD log about once a second                 // serial and SD write timings since last call
 }

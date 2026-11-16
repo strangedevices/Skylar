@@ -150,8 +150,11 @@ louder, quieter, and app names.
 - Manual: swipe the top sensor front to back = look up a little, back to
   front = look down a little; press and hold the top sensor (600 ms) = look
   down a little as a reliable fallback, since back-to-front swipes only land
-  about half the time (see hardware notes); touch on the face panel turns
-  toward the touch.
+  about half the time (see hardware notes); a touch on the face panel moves
+  the head toward it: up to 30 degrees of yaw at the side edges and 15
+  degrees of pitch at the top and bottom edges, nothing within the centre.
+  Touch-driven yaw stops at detents (centre, 90 degrees either side) rather
+  than crossing them; the next touch continues past.
 - Proximity map: a ring (or coarse sphere) of cells keyed by heading and
   pitch, each holding last proximity count and timestamp. Updated live in
   the facing direction, decayed with age elsewhere. LookingAround sweeps to

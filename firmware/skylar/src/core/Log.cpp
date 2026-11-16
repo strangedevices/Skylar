@@ -8,7 +8,11 @@ char* ring = nullptr;    // kLines * kLineLen in PSRAM
 int head = 0, total = 0;
 uint32_t rev = 0;
 bool sdReady = false;
+uint32_t serialMaxUs = 0, serialTotUs = 0, sdMaxUs = 0, sdTotUs = 0, lines = 0;
 char dayName[32] = {0};
+File logFile;
+uint32_t lastFlush = 0;
+bool dirty = false;
 
 void stamp(char* out, size_t n) {
   auto dt = M5.Rtc.getDateTime();
@@ -31,7 +35,11 @@ void Log::begin() {
   ring = (char*)heap_caps_calloc(kLines * kLineLen, 1, MALLOC_CAP_SPIRAM);
 }
 
-void Log::setSdReady(bool ready) { sdReady = ready; }
+void Log::setSdReady(bool ready) { sdReady = ready; if (!ready && logFile) { logFile.close(); } }
+
+void Log::update(uint32_t nowMs) {
+  if (dirty && logFile && nowMs - lastFlush >= 1000) { logFile.flush(); dirty = false; lastFlush = nowMs; }
+}
 
 void Log::printf(const char* fmt, ...) {
   char body[kLineLen];
@@ -39,7 +47,9 @@ void Log::printf(const char* fmt, ...) {
   char ts[16]; stamp(ts, sizeof ts);
   char full[kLineLen + 24];
   snprintf(full, sizeof full, "%s %s", ts, body);
+  uint32_t t0 = micros();
   Serial.println(full);
+  uint32_t d = micros() - t0; serialTotUs += d; if (d > serialMaxUs) serialMaxUs = d; lines++;
   if (ring) {
     strncpy(ring + head * kLineLen, full, kLineLen - 1);
     ring[head * kLineLen + kLineLen - 1] = 0;
@@ -48,9 +58,15 @@ void Log::printf(const char* fmt, ...) {
     ++rev;
   }
   if (sdReady) {
-    dayFile(dayName, sizeof dayName);
-    File f = SD.open(dayName, FILE_APPEND);
-    if (f) { f.println(full); f.close(); }
+    uint32_t s0 = micros();
+    char want[32]; dayFile(want, sizeof want);
+    if (!logFile || strcmp(want, dayName) != 0) {
+      if (logFile) logFile.close();
+      strcpy(dayName, want);
+      logFile = SD.open(dayName, FILE_APPEND);
+    }
+    if (logFile) { logFile.println(full); dirty = true; }
+    uint32_t sd = micros() - s0; sdTotUs += sd; if (sd > sdMaxUs) sdMaxUs = sd;
   }
 }
 
@@ -61,3 +77,9 @@ const char* Log::line(int i) {
   return ring + idx * kLineLen;
 }
 uint32_t Log::revision() { return rev; }
+void Log::printStats() {
+  Serial.printf("log stats: %lu lines, serial avg %lu us max %lu us, sd avg %lu us max %lu us\n",
+    (unsigned long)lines, (unsigned long)(lines ? serialTotUs / lines : 0), (unsigned long)serialMaxUs,
+    (unsigned long)(lines ? sdTotUs / lines : 0), (unsigned long)sdMaxUs);
+  serialMaxUs = serialTotUs = sdMaxUs = sdTotUs = lines = 0;
+}

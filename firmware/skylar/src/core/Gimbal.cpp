@@ -20,7 +20,15 @@ void Gimbal::nudgePitch(int deltaDeg) {
 }
 
 void Gimbal::turnYawBy(int deltaDeg) {
-  int target = clampi(yaw() + deltaDeg, -kYawPosLimit, kYawPosLimit);
+  int cur = yaw();
+  int target = clampi(cur + deltaDeg, -kYawPosLimit, kYawPosLimit);
+  // Detents: a move stops at the centre line and at 90 degrees either side
+  // instead of crossing them; a move that starts on a detent may leave it.
+  static const int kDetents[] = {0, 90, -90};
+  for (int d : kDetents) {
+    if (abs(cur - d) <= 2) continue;
+    if ((cur < d && target > d) || (cur > d && target < d)) target = d;
+  }
   M5StackChan.Motion.moveYaw(target * 10, 400);
   LOGF("gimbal: yaw -> %d", target);
 }

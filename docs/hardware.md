@@ -157,3 +157,14 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   Nothing is drawn there (frozen half-blink shows no column). Mid-cyan eyes
   (0x3E5F) and a 240 ms eased blink made it disappear. Keep large bright
   areas from snapping between states; fade or ease them.
+
+## USB serial lag, 16 Nov 2026
+- With the USB cable on a computer but no terminal reading the port, every
+  Serial write on the native USB CDC blocks until its timeout (100 ms). A
+  tap logged several lines, so the UI responded about a second late. On a
+  power bank (no host) writes are dropped instantly and there was no lag.
+  Fix: `Serial.setTxTimeoutMs(0)` at boot. Keep logging light in input paths.
+- SD log: open/append/close per line cost 12 ms; keeping the file open and
+  flushing once a second costs ~1 ms per line.
+- Loop profile idle on the Face screen: 4 ms average, 33 ms worst (face draw
+  8 ms + 240x238 sprite push 24 ms). BSP update 0.75 ms.
