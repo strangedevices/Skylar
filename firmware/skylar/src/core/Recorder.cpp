@@ -9,6 +9,9 @@
 #include "Sound.h"
 
 namespace {
+bool recStereo = false;                          // interleaved L/R when true
+float lvlL = 0, lvlR = 0;
+const char* sessionSuffix = "";
 using Recorder::State;
 State st = State::Idle;
 constexpr size_t kChunk = 1024;                 // samples per mic chunk (64 ms)
@@ -24,8 +27,8 @@ volatile uint32_t capDropped = 0;
 // the ring. Runs on core 0 so display and SD work on core 1 cannot starve it.
 void captureTask(void*) {
   int fill = 0;                                   // index being recorded into
-  M5.Mic.record(chunks[0], kChunk, Recorder::kRate, false);
-  M5.Mic.record(chunks[1], kChunk, Recorder::kRate, false);
+  M5.Mic.record(chunks[0], kChunk, Recorder::kRate, recStereo);
+  M5.Mic.record(chunks[1], kChunk, Recorder::kRate, recStereo);
   while (capRun) {
     // wait until the oldest queued chunk is done (queue depth drops to 1)
     while (capRun && M5.Mic.isRecording() >= 2) vTaskDelay(1);
@@ -34,7 +37,7 @@ void captureTask(void*) {
     if (next == capTail) { capDropped++; }         // ring full: overwrite oldest unread
     capHead = (fill + 1) % kChunks;
     fill = (fill + 1) % kChunks;
-    M5.Mic.record(chunks[(fill + 1) % kChunks], kChunk, Recorder::kRate, false);
+    M5.Mic.record(chunks[(fill + 1) % kChunks], kChunk, Recorder::kRate, recStereo);
   }
   while (M5.Mic.isRecording()) vTaskDelay(1);
   capTask = nullptr;
@@ -83,8 +86,9 @@ void writeWavHeader(File& f, uint32_t dataBytes) {
   auto u32 = [&](int o, uint32_t v) { h[o] = v; h[o+1] = v >> 8; h[o+2] = v >> 16; h[o+3] = v >> 24; };
   auto u16 = [&](int o, uint16_t v) { h[o] = v; h[o+1] = v >> 8; };
   memcpy(h, "RIFF", 4); u32(4, 36 + dataBytes); memcpy(h + 8, "WAVEfmt ", 8);
-  u32(16, 16); u16(20, 1); u16(22, 1); u32(24, Recorder::kRate); u32(28, Recorder::kRate * 2);
-  u16(32, 2); u16(34, 16); memcpy(h + 36, "data", 4); u32(40, dataBytes);
+  const int ch = recStereo ? 2 : 1;
+  u32(16, 16); u16(20, 1); u16(22, ch); u32(24, Recorder::kRate); u32(28, Recorder::kRate * 2 * ch);
+  u16(32, 2 * ch); u16(34, 16); memcpy(h + 36, "data", 4); u32(40, dataBytes);
   f.seek(0); f.write(h, 44);
 }
 
@@ -95,7 +99,7 @@ float peakOf(const int16_t* b, size_t n) {
 
 void makeSessionPath() {
   auto dt = M5.Rtc.getDateTime();
-  char day[16], tm[16];
+  char day[16], tm[40];
   if (dt.date.year >= 2024) {
     snprintf(day, sizeof day, "%04d-%02d-%02d", dt.date.year, dt.date.month, dt.date.date);
     snprintf(tm, sizeof tm, "%02d%02d%02d", dt.time.hours, dt.time.minutes, dt.time.seconds);
@@ -103,6 +107,7 @@ void makeSessionPath() {
     strcpy(day, "undated");
     snprintf(tm, sizeof tm, "up%06lu", (unsigned long)(millis() / 1000));
   }
+  strncat(tm, sessionSuffix, sizeof tm - strlen(tm) - 1);
   SD.mkdir("/skylar/recordings");
   char d[40]; snprintf(d, sizeof d, "/skylar/recordings/%s", day); SD.mkdir(d);
   // Uptime-based names repeat across reboots; pick the first free suffix.
@@ -154,9 +159,14 @@ void Recorder::setRamOnly(bool on) { ramOnly = on; LOGF("recorder: ram-only capt
 void Recorder::setGrabInterval(int s) { grabEvery = s; LOGF("recorder: grab every %d s", s); }
 int Recorder::grabCount() { return grabs; }
 
-bool Recorder::startRecording() {
+void Recorder::newSession(const char* suffix) { sessionSuffix = suffix ? suffix : ""; makeSessionPath(); grabs = 0; }
+float Recorder::levelLeft() { return lvlL; }
+float Recorder::levelRight() { return lvlR; }
+
+bool Recorder::startRecording(bool stereo, bool keepSession) {
   if (st != State::Idle) return false;
-  makeSessionPath();
+  recStereo = stereo; lvlL = lvlR = 0;
+  if (!keepSession) { sessionSuffix = ""; makeSessionPath(); }
   char p[96]; snprintf(p, sizeof p, "%s/audio.wav", session);
   wav = SD.open(p, FILE_WRITE);
   if (!wav) { LOGF("recorder: error opening %s", p); return false; }
@@ -169,6 +179,7 @@ bool Recorder::startRecording() {
   Gimbal::setPowered(false);
   M5.Speaker.end();
   M5.Mic.end();
+  { auto mc = M5.Mic.config(); mc.sample_rate = kRate; mc.stereo = recStereo; mc.input_channel = recStereo ? m5::input_stereo : m5::input_only_right; mc.magnification = 4; M5.Mic.config(mc); }
   if (!M5.Mic.begin()) { LOGF("recorder: mic begin failed"); wav.close(); M5.Speaker.begin(); return false; }
   startedAt = millis();
   st = State::Recording;
@@ -191,7 +202,7 @@ void Recorder::stopRecording() {
   M5.Speaker.begin();
   Gimbal::setPowered(true);
   st = State::Idle; lvl = 0;
-  LOGF("recorder: stopped, %.1f s, %d grabs, %lu dropped chunks", bytesWritten / (float)(kRate * 2), grabs, (unsigned long)capDropped);
+  LOGF("recorder: stopped, %.1f s%s, %d grabs, %lu dropped chunks", bytesWritten / (float)(kRate * 2 * (recStereo ? 2 : 1)), recStereo ? " stereo" : "", grabs, (unsigned long)capDropped);
 }
 
 void Recorder::grabNow() {
@@ -247,6 +258,7 @@ void Recorder::update(uint32_t now) {
       else wav.write((uint8_t*)done, kChunk * 2);
       bytesWritten += kChunk * 2;
       lvl = lvl * 0.7f + peakOf(done, kChunk) * 0.3f;
+      if (recStereo) { int pl = 0, pr = 0; for (size_t i = 0; i + 1 < kChunk; i += 2) { int a = abs(done[i]), b = abs(done[i + 1]); if (a > pl) pl = a; if (b > pr) pr = b; } lvlL = lvlL * 0.7f + (pl / 32768.0f) * 0.3f; lvlR = lvlR * 0.7f + (pr / 32768.0f) * 0.3f; }
       capTail = (capTail + 1) % kChunks;
     }
     if (grabEvery > 0 && now - lastGrab >= (uint32_t)grabEvery * 1000) { lastGrab = now; grabNow(); }

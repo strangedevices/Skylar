@@ -11,6 +11,7 @@ class ArchiveScreen : public Screen {
   void onButton(Side side, int idx) override;
   void onPanelDrag(int16_t x, int16_t y, int16_t dx, int16_t dy) override;
   void onPanelRelease(int16_t x, int16_t y, bool wasClick) override;
+  void showNewestImage();         // select the most recent image
   void step(int delta);           // +1 older, -1 newer
  private:
   int _index = 0;

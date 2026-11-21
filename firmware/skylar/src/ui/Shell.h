@@ -17,6 +17,7 @@ class Shell {
   void setFrameInterval(uint32_t ms) { _frameMs = ms; }
   void setFramesEnabled(bool e) { _frames = e; }
   void goTo(int index);
+  void goToScreen(Screen* s) { for (int i = 0; i < (int)_screens.size(); ++i) if (_screens[i] == s) { goTo(i); return; } }
   void next() { goTo((_current + 1) % (int)_screens.size()); }
   void prev() { goTo((_current + (int)_screens.size() - 1) % (int)_screens.size()); }
   static uint32_t lastDrawUs, lastPushUs;   // profiling

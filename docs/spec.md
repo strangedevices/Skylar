@@ -189,8 +189,32 @@ Idle --(5 min quiet, on battery)--> Drowsy        sleepy face, dim screen; activ
   quieter"/"volume down" in steps, and bare "record" and "dance" are gone.
   "Look around" runs three glances on request. Photos click like a shutter.
   Serial `H:<id>` injects a command for testing.
-- Still to design together: reactions to being moved (IMU) and richer
-  low-battery behaviour.
+- **Moved and turned** (built 22 Nov). Picked up or pushed: alert face and
+  a remark ("Whoa.", "Careful."); if asleep it wakes. Rotated on its base by
+  20 degrees or more: curious face, a remark, and the proximity memory is
+  cleared. Skylar's own head movement does not count.
+- **Interview** (rebuilt 22 Nov, `core/Interview.cpp`). Skylar photographs
+  the interviewer, then says "Interview will start in thirty seconds. Turn
+  my body to face your guest." and counts down aloud every five seconds,
+  with the number on screen. All senses are suspended for this: touch on the
+  head, proximity, and being moved are ignored, and only the on-screen stop
+  button cancels. At zero it says "Interview commencing", photographs the
+  guest, turns 90 degrees and tips its face straight up in one move so one
+  microphone faces each person, and records in stereo into a `-interview`
+  session until stopped by button, tap or approach. It then returns to
+  centre. (A first version turned itself round by gyro; the moves were
+  unreliable in use and were dropped.)- **Stopping a recording**: a tap on the head or a hand close in, after the
+  first two seconds, on any screen.
+- **Side buttons**: the middle pair changes screen; top and bottom belong
+  to the current screen. Chain: Face, Recorder, Interview, Camera, Archive,
+  Transcribe, Settings, Help, Log.
+- **Help** screen: scrollable summary of touch, voice and behaviours;
+  "show me help", "what can you do", "explain yourself", "help me please".
+- Voice additions: mute ("be quiet", "mute your voice"), unmute ("you can
+  speak now", "talk to me again"), "play the recording", "show the last
+  photo", "open the camera / recorder / archive / settings / interview",
+  "start an interview". 45 phrases; detection threshold 0.02.
+- Still to design together: richer low-battery behaviour.
 
 Voice commands (MultiNet7 English, custom phrase list) in Listening: start
 recording, stop, take a photo/picture, look at me, look around, what time is
@@ -202,7 +226,14 @@ command lands about 3 s after it is spoken. Four for four live. Speak from
 normal desk distance; within 10 cm the mics overload.*
 ## 6. Gimbal and spatial model
 
-- Pitch: BSP range 0 to 90 degrees; Skylar clamps to 5 to 85.
+- Pitch: BSP range 0 to 90 degrees; Skylar clamps to 5 to 85. The resting
+  pitch is whatever a person last set, because Skylar may sit on a desk, a
+  tripod or a robot base: a head swipe or hold, a touch on the top or bottom
+  of the face, or moving the head by hand while Skylar is at rest (held 1.5 s
+  at least 6 degrees from where it was sent). Looking around, dancing,
+  sleeping and the interview pose never change it; glances are taken around
+  it. It is saved after five stable seconds and restored at boot. A vision
+  method (face finding) may replace this later.
 - Yaw: unrestricted. Position moves inside the BSP window, velocity rotation
   beyond it, and a software heading estimate fused with the BMM150 compass
   and BMI270 gyro. When the compass and the estimate disagree beyond a

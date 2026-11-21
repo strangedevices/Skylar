@@ -249,3 +249,25 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
 - VL53L0X on PORT.A answers at 0x29 through the Pololu driver on Arduino
   `Wire` (SDA G2, SCL G1), which coexists with M5Unified's internal bus. The
   unit tried appears damaged (missing cover, reads ~40 mm noise); parked.
+
+## Rotation, IMU and stereo findings, 22 Nov 2026
+- `Motion.rotateYaw(300)` turns at ~108 deg/s. `rotateYaw(0)` stops it
+  within ~4 degrees. `Motion.stop()` does NOT stop a velocity rotation.
+- A rotate command is ignored while a position move is still settling, so it
+  is re-issued until the gyro shows the head turning.
+- After a servo power cycle the servo is back in position mode but the BSP
+  still believes it is in wheel mode and ignores rotate(). Sending a position
+  hold (`moveYaw(current)`) first resynchronises it.
+- Turns beyond the servo's +/-128 degree feedback window are measured with
+  the head's gyro projected onto gravity (`core/MoveSense`): 177 and 267
+  degrees achieved for 180 and 270 requested; unwinding returned 265 of 266.
+- The same module flags being moved (sustained gyro > 25 dps or accel off 1 g
+  by 0.3 for 250 ms; a tap is too short) and turned (integrated rotation
+  about vertical >= 20 degrees), ignoring Skylar's own head motion.
+- The top sensor gives false touches (intensity 2) while the servos drive the
+  head to full pitch, so it is ignored during the interview set-up moves.
+- Stereo capture: mic config `stereo = true`, `input_channel = input_stereo`,
+  `record(..., stereo = true)`; array length counts int16 elements. The two
+  channels are distinct (correlation 0.69 in a quiet room).
+- PowerShell `-replace` expands `$'` in the replacement to the text after the
+  match; use `String.Replace` for code containing dollar signs.

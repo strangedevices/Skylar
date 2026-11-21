@@ -9,7 +9,9 @@ constexpr int kRate = 16000;
 
 void begin();
 void update(uint32_t nowMs);            // call every loop
-bool startRecording();                  // creates /skylar/recordings/<day>/<time>/audio.wav
+bool startRecording(bool stereo = false, bool keepSession = false);   // creates /skylar/recordings/<day>/<time>/audio.wav
+void newSession(const char* suffix);    // make the session folder now (for photos before recording); then startRecording(x, true)
+float levelLeft(); float levelRight();  // stereo meters
 void stopRecording();
 bool play(const char* wavPath);         // plays a 16-bit mono/stereo PCM WAV
 bool playLast();

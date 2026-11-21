@@ -40,7 +40,8 @@ void scanRecordings() {
       snprintf(it.path, sizeof it.path, "%s/%s", dayPath, s.name());
       labelFor(day.name(), s.name(), it.label, sizeof it.label);
       char wav[128]; snprintf(wav, sizeof wav, "%s/audio.wav", it.path);
-      File w = SD.open(wav, FILE_READ); it.bytes = w ? w.size() : 0; if (w) w.close();
+      File w = SD.open(wav, FILE_READ); it.bytes = w ? w.size() : 0; it.channels = 1;
+      if (w) { uint8_t hd[24]; if (w.read(hd, 24) == 24 && hd[22] == 2) it.channels = 2; w.close(); }
       File sd = SD.open(it.path); int g = 0;
       for (File f = sd.openNextFile(); f; f = sd.openNextFile()) if (!f.isDirectory() && strstr(f.name(), "grab_")) ++g;
       sd.close();

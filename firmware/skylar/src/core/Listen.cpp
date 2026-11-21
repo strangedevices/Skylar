@@ -51,7 +51,7 @@ struct Ev { Event ev; int cmd; int phrase; };
 // there" / "louder" were being confused).
 const sr_cmd_t kCommands[] = {
   {CMD_RECORD, "start recording"}, {CMD_RECORD, "record this"},
-  {CMD_STOP, "stop talking"}, {CMD_STOP, "be quiet"},
+  {CMD_STOP, "stop talking"},
   {CMD_PHOTO, "take a photo"}, {CMD_PHOTO, "take a picture"},
   {CMD_LOOK_AT_ME, "look at me"},
   {CMD_LOOK_AROUND, "look around"}, {CMD_LOOK_AROUND, "have a look around"},
@@ -63,9 +63,19 @@ const sr_cmd_t kCommands[] = {
   {CMD_LOG, "show the log"},
   {CMD_HELLO, "hello skylar"}, {CMD_HELLO, "hi skylar"}, {CMD_HELLO, "hey skylar"}, {CMD_HELLO, "hello there"},
   {CMD_DANCE, "dance for me"}, {CMD_DANCE, "lets dance"}, {CMD_DANCE, "start dancing"}, {CMD_DANCE, "do a dance"},
+  {CMD_MUTE, "be quiet"}, {CMD_MUTE, "mute your voice"},
+  {CMD_UNMUTE, "you can speak now"}, {CMD_UNMUTE, "talk to me again"},
+  {CMD_PLAY, "play the recording"}, {CMD_PLAY, "play it back"},
+  {CMD_SHOW_PHOTO, "show the last photo"}, {CMD_SHOW_PHOTO, "show the last picture"},
+  {CMD_OPEN_CAMERA, "open the camera"},
+  {CMD_OPEN_RECORDER, "open the recorder"},
+  {CMD_OPEN_ARCHIVE, "open the archive"},
+  {CMD_OPEN_SETTINGS, "open the settings"},
+  {CMD_HELP, "show me help"}, {CMD_HELP, "what can you do"}, {CMD_HELP, "explain yourself"}, {CMD_HELP, "help me please"},
+  {CMD_INTERVIEW, "start an interview"}, {CMD_INTERVIEW, "open the interview"},
 };
 const char* kNames[CMD_COUNT] = {"record", "stop", "photo", "look at me", "look around", "time",
-                                 "sleep", "louder", "quieter", "face", "log", "hello", "dance"};
+                                 "sleep", "louder", "quieter", "face", "log", "hello", "dance", "mute", "unmute", "play", "show photo", "camera", "recorder", "archive", "settings", "help", "interview"};
 
 void captureTask(void*) {
   int fill = 0;
@@ -186,7 +196,7 @@ void Listen::begin() {
   // The reported probability shrinks with the size of the command set (0.57 with 9
   // phrases, 0.09 with 19 for the same audio), so the threshold is low. Listening
   // only happens in an attention window, which limits the cost of a false hit.
-  if (srReady) sky_sr_set_threshold(0.03f);
+  if (srReady) sky_sr_set_threshold(0.02f);   // 45 phrases: scores are lower still
   LOGF("listen: sr %s in %lu ms, psram %u KB, heap %u KB", srReady ? "ready" : "FAILED", millis() - t0,
        (unsigned)((ps - ESP.getFreePsram()) / 1024), (unsigned)((in - ESP.getFreeHeap()) / 1024));
 }

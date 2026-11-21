@@ -43,10 +43,12 @@ const char* const kPowerOff[] = {"On battery now.", "Unplugged.", "Running on my
 const char* const kLowBat[] = {"My battery is getting low.", "I could use a charge."};
 const char* const kSleep[] = {"Good night.", "Sleep well.", "Night night.", "Going to sleep."};
 const char* const kLookOk[] = {"Okay.", "Having a look.", "Sure."};
+const char* const kMoved[] = {"Whoa.", "Hey!", "Careful.", "Where are we going?", "Oh! Moving."};
+const char* const kTurned[] = {"A new view.", "That is different.", "Now where am I looking?"};
 const char* const kBoot[] = {"Hello. I am Skylar.", "Skylar here. Hello.", "Hello. I am awake."};
 #define LINES(a) Lines{a, (int)(sizeof(a) / sizeof(a[0])), -1}
 Lines lNotice = LINES(kNotice), lLook = LINES(kLook), lNoCommand = LINES(kNoCommand), lDrowsy = LINES(kDrowsy), lWake = LINES(kWake),
-      lMuse = LINES(kMuse), lPowerOn = LINES(kPowerOn), lPowerOff = LINES(kPowerOff), lLowBat = LINES(kLowBat), lBoot = LINES(kBoot), lSleep = LINES(kSleep), lLookOk = LINES(kLookOk);
+      lMuse = LINES(kMuse), lPowerOn = LINES(kPowerOn), lPowerOff = LINES(kPowerOff), lLowBat = LINES(kLowBat), lBoot = LINES(kBoot), lSleep = LINES(kSleep), lLookOk = LINES(kLookOk), lMoved = LINES(kMoved), lTurned = LINES(kTurned);
 uint32_t lastSpoke = 0;
 constexpr uint32_t kChatterGapMs = 6000;    // never two remarks closer than this
 
@@ -103,10 +105,10 @@ bool powerOk() { return Personality::onUsbPower() || M5.Power.getBatteryLevel() 
 
 void pickTarget() {
   targetYaw = (int)rnd(20, 70) * (esp_random() & 1 ? 1 : -1);
-  targetPitch = (int)rnd(30, 60);
+  targetPitch = Gimbal::pitchHome() + (int)rnd(0, 30) - 15;   // around the resting pitch (clamped by lookTo)
   Gimbal::lookTo(targetYaw, targetPitch, kLookSpeed);
   LOGF("look: toward yaw %d pitch %d", targetYaw, targetPitch);
-  if (face) face->lookAt(-targetYaw / 70.0f, (45 - targetPitch) / 30.0f);   // eyes lead the head; +yaw is to Skylar's left
+  if (face) face->lookAt(-targetYaw / 70.0f, (Gimbal::pitchHome() - targetPitch) / 30.0f);   // eyes lead the head; +yaw is to Skylar's left
 }
 }  // namespace
 
@@ -149,6 +151,26 @@ void Personality::wake() {
 }
 
 void Personality::requestLook() { lookRequested = true; }
+
+// Picked up, pushed or carried.
+void Personality::moved() {
+  if (st == State::Asleep) { LOGF("moved while asleep: waking"); wake(); return; }
+  if (st == State::Dancing) return;
+  activity = true;
+  if (face) face->setExpression(Expression::Alert, 1500);
+  say(lMoved);
+}
+
+// The whole robot was rotated on its base: what it remembered about its
+// surroundings no longer lines up.
+void Personality::turned(float degrees) {
+  if (st == State::Asleep || st == State::Dancing) return;
+  activity = true;
+  for (auto& s : sector) s = -1;
+  LOGF("turned %.0f degrees: proximity memory cleared", degrees);
+  if (face) { face->setExpression(Expression::Curious, 2000); face->lookAt(degrees > 0 ? -0.8f : 0.8f, 0); }
+  say(lTurned, 70);
+}
 
 void Personality::event(Event e) {
   switch (e) {

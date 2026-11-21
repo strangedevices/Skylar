@@ -16,6 +16,8 @@ void update(uint32_t nowMs, bool onFace, bool busy, bool dancing);   // busy = l
 State state();
 const char* stateName();
 bool onUsbPower();
+void moved();                                      // IMU: picked up or pushed
+void turned(float degrees);                        // IMU: rotated on its base
 void requestLook();                                // voice: look around now, three glances
 void sleep();                                      // real sleep until woken
 void wake();

@@ -13,6 +13,10 @@
 #include "screens/RecorderScreen.h"
 #include "screens/CameraScreen.h"
 #include "screens/ArchiveScreen.h"
+#include "screens/HelpScreen.h"
+#include "screens/InterviewScreen.h"
+#include "core/Interview.h"
+#include "core/MoveSense.h"
 #include "core/Recorder.h"
 #include "core/Camera.h"
 #include "core/Speech.h"
@@ -31,6 +35,8 @@ static CameraScreen cameraScreen;
 static ArchiveScreen archiveScreen;
 static StubScreen transcribeScreen("Transcribe", "online only, soon");
 static StubScreen settingsScreen("Settings", "wifi, volume, soon");
+static HelpScreen helpScreen;
+static InterviewScreen interviewScreen;
 static bool sdOk = false;
 static uint32_t listenUntil = 0;
 static uint32_t listenPendingAt = 0;
@@ -55,6 +61,15 @@ static void speakTime() {
 // attention once it has run its minimum time; before that, attention is ignored.
 static void raiseAttention(const char* source) {
   if (Personality::asleep()) { LOGF("attention (%s) woke Skylar", source); Personality::wake(); return; }
+  // A tap during an interview's set-up moves aborts it.
+  if (Interview::sensesSuspended()) return;      // interview countdown: only the on-screen stop button cancels
+  // While recording the mic is busy, so a tap on the head or a hand close in stops it.
+  if (Recorder::state() == Recorder::State::Recording) {
+    if (Recorder::elapsedMs() < 2000) { LOGF("attention (%s) ignored: recording just started", source); return; }
+    LOGF("attention (%s) stopped the recording", source);
+    Recorder::stopRecording(); Personality::noteActivity(); Speech::say("Stopped.");
+    return;
+  }
   Personality::noteActivity();
   if (Dance::active()) {
     if (!Dance::requestStop()) return;
@@ -72,7 +87,7 @@ static void handleCommand(int cmd) {
   LOGF("command: %s (phrase %d)", Listen::cmdName(cmd), Listen::lastPhraseId());
   faceScreen.setExpression(Expression::Happy, 1200);
   switch (cmd) {
-    case Listen::CMD_RECORD: shell.goTo(1); Recorder::startRecording(); break;   // no spoken reply: the mic takes the audio path at once
+    case Listen::CMD_RECORD: shell.goToScreen(&recorderScreen); Recorder::startRecording(); break;   // no spoken reply: the mic takes the audio path at once
     case Listen::CMD_STOP: Speech::stop(); break;
     case Listen::CMD_PHOTO: Recorder::grabNow(); Speech::say("Got it."); break;
     case Listen::CMD_LOOK_AT_ME: Gimbal::home(); faceScreen.lookAt(0, 0); break;
@@ -82,8 +97,18 @@ static void handleCommand(int cmd) {
     case Listen::CMD_LOUDER: Speech::setVolume(std::min(255, Speech::volumeNow() + 45)); Speech::say("Louder."); break;
     case Listen::CMD_QUIETER: Speech::setVolume(std::max(120, Speech::volumeNow() - 45)); Speech::say("Quieter."); break;
     case Listen::CMD_FACE: shell.goTo(0); break;
-    case Listen::CMD_LOG: shell.goTo(6); break;
+    case Listen::CMD_LOG: shell.goToScreen(&logScreen); break;
     case Listen::CMD_DANCE: shell.goTo(0); Dance::start(); break;
+    case Listen::CMD_MUTE: faceScreen.setMuted(true); break;
+    case Listen::CMD_UNMUTE: faceScreen.setMuted(false); Speech::setMuted(false); Speech::say("I can talk again."); break;
+    case Listen::CMD_PLAY: shell.goToScreen(&recorderScreen); if (!Recorder::playLast()) Speech::say("There is nothing to play."); break;
+    case Listen::CMD_SHOW_PHOTO: archiveScreen.showNewestImage(); shell.goToScreen(&archiveScreen); archiveScreen.showNewestImage(); break;
+    case Listen::CMD_OPEN_CAMERA: shell.goToScreen(&cameraScreen); break;
+    case Listen::CMD_OPEN_RECORDER: shell.goToScreen(&recorderScreen); break;
+    case Listen::CMD_OPEN_ARCHIVE: shell.goToScreen(&archiveScreen); break;
+    case Listen::CMD_OPEN_SETTINGS: shell.goToScreen(&settingsScreen); break;
+    case Listen::CMD_HELP: shell.goToScreen(&helpScreen); break;
+    case Listen::CMD_INTERVIEW: shell.goToScreen(&interviewScreen); if (!Interview::start()) LOGF("interview: cannot start now"); break;
     case Listen::CMD_HELLO: {
       static const char* kHello[] = {"Hello.", "Hi there.", "Hey.", "Hello again.", "Hi.", "Good to see you.", "Hello there.", "Hey, hello."};
       static int last = -1; int pick;
@@ -149,16 +174,19 @@ void setup() {
   Proximity::begin();
   Personality::begin(&faceScreen);
   Leds::begin();
+  MoveSense::begin();
   Dance::begin(&faceScreen);
   Listen::begin();
   TopSensor::begin();
 
   shell.addScreen(&faceScreen);
   shell.addScreen(&recorderScreen);
+  shell.addScreen(&interviewScreen);
   shell.addScreen(&cameraScreen);
   shell.addScreen(&archiveScreen);
   shell.addScreen(&transcribeScreen);
   shell.addScreen(&settingsScreen);
+  shell.addScreen(&helpScreen);
   shell.addScreen(&logScreen);
   shell.setTier(Tier::Local);
   shell.begin(d);
@@ -184,6 +212,7 @@ void loop() {
   t0 = micros();
   t0 = micros();
   auto topEv = TopSensor::update(now);
+  if (Interview::sensesSuspended()) topEv = TopSensor::Event::None;   // senses are suspended for the interview countdown and pose
   if (topEv != TopSensor::Event::None) Personality::noteActivity();
   switch (topEv) {
     case TopSensor::Event::Click: raiseAttention("top tap"); break;
@@ -197,10 +226,20 @@ void loop() {
   // screen and not when the LCD is being touched (reaching for a button or the
   // face itself is already handled by touch).
   Proximity::update(now);
-  faceScreen.setInterest(Personality::asleep() ? 0 : Proximity::level());
-  Leds::setLevel(Personality::asleep() ? 0 : Proximity::level());
+  const bool numb = Personality::asleep() || Interview::sensesSuspended();
+  faceScreen.setInterest(numb ? 0 : Proximity::level());
+  Leds::setLevel(numb ? 0 : Proximity::level());
   Leds::update(now);
   Dance::update(now);
+  Interview::update(now);
+  { auto ps = Personality::state();
+    Gimbal::update(now, (ps == Personality::State::Idle || ps == Personality::State::Attentive) && !Dance::active() && !Interview::active()); }
+  // Being moved or turned by someone.
+  if (Dance::active()) MoveSense::suppress(1000);
+  MoveSense::update(now);
+  { float deg; auto mv = MoveSense::poll(deg);
+    if (mv == MoveSense::Event::Moved) Personality::moved();
+    else if (mv == MoveSense::Event::Turned) Personality::turned(deg); }
   Speech::setMuted(faceScreen.muted());
   if (listenPendingAt && (int32_t)(millis() - listenPendingAt) >= 0) { listenPendingAt = 0; if (!Dance::active()) openListening(); }
   if (faceScreen.takeCentreTap()) raiseAttention("face tap");
@@ -210,8 +249,9 @@ void loop() {
     if (Proximity::approached()) {
       bool onFace = shell.current() == &faceScreen;
       bool touching = now - lastLcdTouch < 700;
-      LOGF("prox: approach (count %d)%s", Proximity::raw(), !onFace ? ", ignored: not on Face" : (touching ? ", ignored: screen touch" : ""));
-      if (onFace && !touching) { Leds::flash(120, 120, 120, 250); raiseAttention("approach"); }
+      bool recording = Recorder::state() == Recorder::State::Recording;
+      LOGF("prox: approach (count %d)%s", Proximity::raw(), recording ? ", recording" : (!onFace ? ", ignored: not on Face" : (touching ? ", ignored: screen touch" : "")));
+      if (recording) raiseAttention("approach"); else if (onFace && !touching) { Leds::flash(120, 120, 120, 250); raiseAttention("approach"); }
     }
   }
   t0 = micros(); Recorder::update(now); profAdd(2, t0);
@@ -246,7 +286,7 @@ void loop() {
   // the audio path or the camera count as busy.
   if (M5.Touch.getCount() > 0) { if (Personality::asleep()) raiseAttention("touch"); else Personality::noteActivity(); }
   Personality::update(now, shell.current() == &faceScreen,
-                      Listen::isListening() || Recorder::state() != Recorder::State::Idle || Camera::isLive(), Dance::active());
+                      Listen::isListening() || Recorder::state() != Recorder::State::Idle || Camera::isLive() || Interview::active(), Dance::active());
   t0 = micros(); shell.update(now); profAdd(4, t0);
 
   static uint32_t lastTick = 0;
@@ -267,6 +307,19 @@ void loop() {
     else if (ch == 'l') shell.setTier(Tier::Local);
     else if (ch == 'a') raiseAttention("serial");
     else if (ch == '!') Dance::start();
+    else if (ch == '@' || ch == '#' || ch == '%') {   // rotation probe: '@' stop with rotateYaw(0), '#' with Motion.stop(), '%' both
+      MoveSense::resetTurn(); MoveSense::suppress(6000);
+      M5StackChan.Motion.rotateYaw(300);
+      uint32_t t0 = millis(); bool stopped = false;
+      while (millis() - t0 < 3000) {
+        M5StackChan.update(); MoveSense::update(millis());
+        uint32_t t = millis() - t0;
+        if (!stopped && t >= 1000) { stopped = true; if (ch != '#') M5StackChan.Motion.rotateYaw(0); if (ch != '@') M5StackChan.Motion.stop(); Serial.printf("probe: stop issued at %lu ms, turned %.0f\n", (unsigned long)t, MoveSense::turned()); }
+        static uint32_t lastP = 0; if (millis() - lastP >= 200) { lastP = millis(); Serial.printf("probe: %4lu ms turned %6.1f rate %6.1f servo %d moving %d\n", (unsigned long)t, MoveSense::turned(), MoveSense::yawRate(), Gimbal::yaw(), (int)Gimbal::moving()); }
+        delay(5);
+      }
+      Gimbal::home();
+    }
     else if (ch == 'U') faceScreen.toggleMute();
     else if (ch == 'H' && Serial.peek() == ':') { Serial.read(); String v = Serial.readStringUntil('\n'); handleCommand(v.toInt()); }   // inject a command id
     else if (ch == 'n') shell.next();

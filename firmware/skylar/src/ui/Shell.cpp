@@ -69,22 +69,28 @@ void Shell::drawBorder(uint32_t nowMs) {
   _d->drawRect(0, 0, kScreenW, kScreenH, c);
 }
 
+// Visual slots: 0 top, 1 middle, 2 bottom. The middle slot is screen navigation;
+// the top slot shows the screen's button 1 and the bottom slot its button 2.
+static constexpr int kNavSlot = 1;
+static inline int appIndexForSlot(int slot) { return slot == 0 ? 1 : 2; }
+
 void Shell::drawButton(Side side, int idx, bool pressed) {
   int16_t x = side == Side::Left ? kLeftColX : kRightColX;
   int16_t y = buttonY(idx), h = buttonH(idx);
   _d->fillRect(x, y, kColW, h, pressed ? kBtnPressed : kBtnBg);
   _d->drawRect(x, y, kColW, h, kBtnEdge);
   const char* label = nullptr;
-  if (idx == 0) label = side == Side::Left ? "<" : ">";
-  else if (current()) label = current()->button(side, idx).label;
+  const bool nav = idx == kNavSlot;
+  if (nav) label = side == Side::Left ? "<" : ">";
+  else if (current()) label = current()->button(side, appIndexForSlot(idx)).label;
   if (!label) return;
   _d->setTextDatum(middle_center);
   _d->setTextColor(kBtnText, pressed ? kBtnPressed : kBtnBg);
   _d->setFont(&fonts::Font0);
-  _d->setTextSize(idx == 0 ? 3 : 1);
+  _d->setTextSize(nav ? 3 : 1);
   // Up to two words stacked: split on the first space.
   const char* sp = strchr(label, ' ');
-  if (sp && idx != 0) {
+  if (sp && !nav) {
     char a[12] = {0}; strncpy(a, label, (size_t)std::min<int>(sp - label, 11));
     _d->drawString(a, x + kColW / 2, y + h / 2 - 6);
     _d->drawString(sp + 1, x + kColW / 2, y + h / 2 + 6);
@@ -143,8 +149,8 @@ void Shell::handleTouch(uint32_t nowMs) {
       bool same = idx == _pressIdx && side == _pressSide;
       _columnsDirty = true;
       if (same) {
-        if (idx == 0) { if (side == Side::Left) prev(); else next(); }
-        else if (s) s->onButton(side, idx);
+        if (idx == kNavSlot) { if (side == Side::Left) prev(); else next(); }
+        else if (s) s->onButton(side, appIndexForSlot(idx));
       }
       _pressIdx = -1;
     } else if (_inPanel && s) {

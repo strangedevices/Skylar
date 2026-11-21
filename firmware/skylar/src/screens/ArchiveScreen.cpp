@@ -35,6 +35,13 @@ void ArchiveScreen::onEnter() {
   _dirty = true;
 }
 
+void ArchiveScreen::showNewestImage() {
+  Archive::rescan();
+  const auto& items = Archive::items();
+  for (int i = 0; i < (int)items.size(); ++i) if (items[i].kind == Kind::Image) { _index = i; break; }
+  _dirty = true;
+}
+
 void ArchiveScreen::step(int delta) {
   int n = (int)Archive::items().size();
   if (n == 0) return;
@@ -100,7 +107,7 @@ void ArchiveScreen::draw(LGFX_Sprite& p, uint32_t now) {
     drawJpgFromSd(p, it.path, 0, 29, 240, 180, 0.75f);
     char sz[32]; snprintf(sz, sizeof sz, "%lu KB", (unsigned long)(it.bytes / 1024)); p.drawString(sz, 4, 214);
   } else {
-    float secs = it.bytes > 44 ? (it.bytes - 44) / 32000.0f : 0;
+    float secs = it.bytes > 44 ? (it.bytes - 44) / (32000.0f * (it.channels == 2 ? 2 : 1)) : 0;
     p.setTextSize(3); p.setTextColor(TFT_CYAN, TFT_BLACK);
     char dur[24]; snprintf(dur, sizeof dur, "%d:%02d", (int)secs / 60, (int)secs % 60);
     p.drawString(dur, 20, 60);
