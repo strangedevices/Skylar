@@ -21,11 +21,14 @@ float lvl = 0;
 uint32_t sayAt = 0, firstAudioMs = 0;
 bool firstAudioLogged = true;
 bool ready = false;
+bool muted = false;
+volatile bool discard = false;                     // set by stop(): ignore samples until the engine goes idle
 int volume = 240;                                  // speaker volume while speaking, 0..255
 
 size_t available() { return (head + kRingSamples - tail) % kRingSamples; }
 
 void onSamples(int16_t* buf, unsigned count) {
+  if (discard) return;
   // TTS task context. Drop samples if the ring is full (12 s backlog is a bug anyway).
   for (unsigned i = 0; i < count; ++i) {
     size_t next = (head + 1) % kRingSamples;
@@ -35,7 +38,7 @@ void onSamples(int16_t* buf, unsigned count) {
   }
   engineIdle = false;
 }
-void onIdle() { engineIdle = true; utteranceDone = true; }
+void onIdle() { engineIdle = true; utteranceDone = true; discard = false; }
 void onError() { LOGF("speech: engine error, restarting"); picotts_shutdown(); ready = picotts_init(1, onSamples, 0); }
 }  // namespace
 
@@ -50,7 +53,7 @@ void Speech::begin() {
 }
 
 bool Speech::say(const char* text) {
-  if (!ready) return false;
+  if (!ready || muted) return false;
   if (Recorder::state() == Recorder::State::Recording) { LOGF("speech: refused, recording"); return false; }
   sayAt = millis(); firstAudioLogged = false; utteranceDone = false;
   picotts_add(text, strlen(text) + 1);             // include the NUL so the engine flushes
@@ -59,12 +62,15 @@ bool Speech::say(const char* text) {
 }
 
 void Speech::stop() {
-  tail = head;
+  tail = head; discard = !engineIdle; utteranceDone = true;   // drop what the engine is still producing
   M5.Speaker.stop();
   playing = false; lvl = 0;
 }
 
 void Speech::setVolume(int v) { volume = v; }
+void Speech::setMuted(bool m) { if (m && !muted) { muted = true; stop(); LOGF("speech: muted"); } else if (!m && muted) { muted = false; LOGF("speech: unmuted"); } }
+bool Speech::isMuted() { return muted; }
+int Speech::volumeNow() { return volume; }
 bool Speech::isSpeaking() { return playing || available() > 0 || !utteranceDone; }
 float Speech::level() { return lvl; }
 uint32_t Speech::lastFirstAudioMs() { return firstAudioMs; }

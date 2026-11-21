@@ -3,7 +3,7 @@
 #pragma once
 #include "../ui/Screen.h"
 
-enum class Expression { Neutral, Happy, Curious, Thinking, Sleepy, Alert };
+enum class Expression { Neutral, Happy, Curious, Thinking, Sleepy, Alert, Asleep };
 
 class FaceScreen : public Screen {
  public:
@@ -21,6 +21,7 @@ class FaceScreen : public Screen {
   void attention();                        // tap on top sensor or centre
   void setListening(int state, float level) { _listenState = state; _listenLevel = level; }   // 0 off, 1 settling, 2 speak now
   bool muted() const { return _muted; }
+  void toggleMute() { _muted = !_muted; }
   bool takeCentreTap() { bool t = _centreTap; _centreTap = false; return t; }   // main turns this into attention
   void holdHalfBlink(bool on) { _holdHalfBlink = on; }   // debug: freeze eyes half closed
 

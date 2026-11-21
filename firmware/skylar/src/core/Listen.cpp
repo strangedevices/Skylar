@@ -46,20 +46,23 @@ bool noPause = false;                             // pause the SR feed between w
 
 struct Ev { Event ev; int cmd; int phrase; };
 
+// Phrase rules learned the hard way: no one- or two-syllable phrases, and no two
+// phrases that differ by one word ("start recording" / "stop recording", "hello
+// there" / "louder" were being confused).
 const sr_cmd_t kCommands[] = {
-  {CMD_RECORD, "start recording"}, {CMD_RECORD, "record"},
-  {CMD_STOP, "stop"}, {CMD_STOP, "stop recording"},
+  {CMD_RECORD, "start recording"}, {CMD_RECORD, "record this"},
+  {CMD_STOP, "stop talking"}, {CMD_STOP, "be quiet"},
   {CMD_PHOTO, "take a photo"}, {CMD_PHOTO, "take a picture"},
   {CMD_LOOK_AT_ME, "look at me"},
-  {CMD_LOOK_AROUND, "look around"},
+  {CMD_LOOK_AROUND, "look around"}, {CMD_LOOK_AROUND, "have a look around"},
   {CMD_TIME, "what time is it"},
-  {CMD_SLEEP, "go to sleep"},
-  {CMD_LOUDER, "louder"}, {CMD_LOUDER, "speak up"},
-  {CMD_QUIETER, "quieter"},
+  {CMD_SLEEP, "go to sleep"}, {CMD_SLEEP, "good night skylar"},
+  {CMD_LOUDER, "speak louder"}, {CMD_LOUDER, "speak up"}, {CMD_LOUDER, "volume up"},
+  {CMD_QUIETER, "speak quieter"}, {CMD_QUIETER, "volume down"},
   {CMD_FACE, "show your face"},
   {CMD_LOG, "show the log"},
   {CMD_HELLO, "hello skylar"}, {CMD_HELLO, "hi skylar"}, {CMD_HELLO, "hey skylar"}, {CMD_HELLO, "hello there"},
-  {CMD_DANCE, "dance for me"}, {CMD_DANCE, "lets dance"}, {CMD_DANCE, "start dancing"}, {CMD_DANCE, "do a dance"}, {CMD_DANCE, "dance"},
+  {CMD_DANCE, "dance for me"}, {CMD_DANCE, "lets dance"}, {CMD_DANCE, "start dancing"}, {CMD_DANCE, "do a dance"},
 };
 const char* kNames[CMD_COUNT] = {"record", "stop", "photo", "look at me", "look around", "time",
                                  "sleep", "louder", "quieter", "face", "log", "hello", "dance"};

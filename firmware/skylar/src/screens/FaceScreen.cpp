@@ -91,6 +91,7 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   }
   if (_holdHalfBlink) blink = 0.5f;
   if (_expr == Expression::Sleepy) blink = fminf(blink, 0.25f);
+  if (_expr == Expression::Asleep) blink = 0.05f;                 // eyes closed
 
   p.fillScreen(kBg);
   drawHair(p);
@@ -129,5 +130,15 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   if (_expr == Expression::Happy) { p.fillRoundRect(120 - mw / 2, my - 14, mw, 28, 14, kMouth); p.fillRoundRect(120 - mw / 2, my - 20, mw, 24, 12, kBg); }
   else if (_expr == Expression::Thinking) p.fillRoundRect(120 - 18, my - 3, 36, 6, 3, kMouth);
   else if (_expr == Expression::Sleepy) p.fillRoundRect(120 - 10, my - 3, 20, 6, 3, kMouth);
+  else if (_expr == Expression::Asleep) {
+    p.fillRoundRect(120 - 8, my - 2, 16, 5, 2, kMouth);
+    // drifting z z z
+    p.setFont(&fonts::Font0); p.setTextDatum(middle_center); p.setTextColor(kEye, kBg);
+    for (int i = 0; i < 3; ++i) {
+      int ph = (int)((nowMs / 40 + i * 30) % 90);
+      p.setTextSize(1 + i);
+      p.drawString("z", 168 + i * 14 + ph / 9, 70 - i * 16 - ph / 6);
+    }
+  }
   else p.fillRoundRect(120 - mw / 2, my - mh / 2, mw, mh, 4, kMouth);
 }

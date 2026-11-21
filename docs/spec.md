@@ -156,8 +156,41 @@ Idle --(5 min quiet, on battery)--> Drowsy        sleepy face, dim screen; activ
   widen, pupils dilate and the body LEDs fill as something approaches;
   notice band from ~20 cm freezes a look-around with a questioning face;
   attention at ~12 cm. Thresholds are counts above a tracked baseline.
-- Still to design together: expressions and phrases per state, reactions to
-  being moved (IMU), low-battery behaviour, a real sleep state.
+- **Expressions and phrases** (built 21 Nov). Resting expression per state:
+  neutral when idle, attentive or busy; curious while looking around; sleepy
+  when drowsy; happy while dancing. Short spoken remarks, never closer than
+  six seconds apart and never the same line twice running:
+
+  | Event | Examples | Chance |
+  |---|---|---|
+  | boot | "Hello. I am Skylar." | always |
+  | something noticed for 1.2 s | "Oh?", "Who is there?" | once per 25 s |
+  | starting a look-around | "Anything new?", "Just looking around." | 35 % |
+  | listening window, no command | "Okay.", "Maybe later." | 60 % |
+  | going drowsy / waking | "Getting sleepy." / "I am awake." | always |
+  | idle for 4-8 minutes | "Still here.", "Quiet today." | 60 % |
+  | USB connected / removed | "Ah, power." / "On battery now." | always |
+  | battery under 20 % | "My battery is getting low." | once |
+
+  **Mute** (Face screen button) silences all speech, including command
+  replies and dance shouts; everything else carries on. Skylar's own
+  remarks do not count as "busy", and attention cuts a remark short so the
+  mic can open.
+- **Sleep** (built 21 Nov). "Go to sleep" or "good night skylar", or ten
+  minutes drowsy on battery: a good-night line, head bows to centre and
+  down, eyes close with drifting z's, screen nearly off, LEDs dark, servo
+  power cut after 3.5 s. No movement, remarks or proximity reaction while
+  asleep. A tap on the head, any touch on the screen or a close approach
+  wakes it (and only wakes it; the next tap opens a listening window).
+- **Voice command phrase rules**: three syllables or more, and no two
+  phrases one word apart. "start recording"/"stop recording" and "hello
+  there"/"louder" were confused, so stop is now "stop talking"/"be quiet",
+  volume is "speak louder"/"speak up"/"volume up" and "speak
+  quieter"/"volume down" in steps, and bare "record" and "dance" are gone.
+  "Look around" runs three glances on request. Photos click like a shutter.
+  Serial `H:<id>` injects a command for testing.
+- Still to design together: reactions to being moved (IMU) and richer
+  low-battery behaviour.
 
 Voice commands (MultiNet7 English, custom phrase list) in Listening: start
 recording, stop, take a photo/picture, look at me, look around, what time is

@@ -2,6 +2,7 @@
 #include <SD.h>
 #include "../core/Camera.h"
 #include "../core/Log.h"
+#include "../core/Sound.h"
 
 static constexpr uint32_t kLiveMs = 100;     // 10 fps live view
 
@@ -38,6 +39,7 @@ void CameraScreen::shutter() {
   SD.mkdir("/skylar/images");
   char p[64]; snprintf(p, sizeof p, "/skylar/images/img_%lu.jpg", (unsigned long)millis());
   if (!_live) { Camera::hold(true); Camera::ensure(); }
+  Sound::shutter();
   bool ok = Camera::saveJpeg(p);
   if (!_live) Camera::hold(false);
   if (ok) snprintf(_status, sizeof _status, "saved %s", p + 15); else strcpy(_status, "save failed");

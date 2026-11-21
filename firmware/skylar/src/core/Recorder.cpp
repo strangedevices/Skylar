@@ -6,6 +6,7 @@
 #include "Gimbal.h"
 #include "Archive.h"
 #include "Listen.h"
+#include "Sound.h"
 
 namespace {
 using Recorder::State;
@@ -199,6 +200,7 @@ void Recorder::grabNow() {
   char p[96];
   if (st == State::Recording) snprintf(p, sizeof p, "%s/grab_%03d.jpg", dir, grabs);
   else snprintf(p, sizeof p, "%s/img_%lu.jpg", dir, (unsigned long)millis());
+  Sound::shutter();
   if (Camera::saveJpeg(p)) { ++grabs; LOGF("recorder: grab %s", p); }
   else LOGF("recorder: grab failed");
 }

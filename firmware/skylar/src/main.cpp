@@ -54,6 +54,7 @@ static void speakTime() {
 // Every attention source comes through here. A dance in progress is stopped by
 // attention once it has run its minimum time; before that, attention is ignored.
 static void raiseAttention(const char* source) {
+  if (Personality::asleep()) { LOGF("attention (%s) woke Skylar", source); Personality::wake(); return; }
   Personality::noteActivity();
   if (Dance::active()) {
     if (!Dance::requestStop()) return;
@@ -63,6 +64,7 @@ static void raiseAttention(const char* source) {
     return;
   }
   LOGF("attention: %s", source);
+  if (Speech::isSpeaking()) Speech::stop();
   faceScreen.attention(); shell.goTo(0); openListening();
 }
 
@@ -70,15 +72,15 @@ static void handleCommand(int cmd) {
   LOGF("command: %s (phrase %d)", Listen::cmdName(cmd), Listen::lastPhraseId());
   faceScreen.setExpression(Expression::Happy, 1200);
   switch (cmd) {
-    case Listen::CMD_RECORD: Speech::say("Recording."); shell.goTo(1); Recorder::startRecording(); break;   // speech refused once recording; order matters
-    case Listen::CMD_STOP: if (Recorder::state() == Recorder::State::Recording) { Recorder::stopRecording(); Speech::say("Stopped."); } else Speech::stop(); break;
+    case Listen::CMD_RECORD: shell.goTo(1); Recorder::startRecording(); break;   // no spoken reply: the mic takes the audio path at once
+    case Listen::CMD_STOP: Speech::stop(); break;
     case Listen::CMD_PHOTO: Recorder::grabNow(); Speech::say("Got it."); break;
     case Listen::CMD_LOOK_AT_ME: Gimbal::home(); faceScreen.lookAt(0, 0); break;
-    case Listen::CMD_LOOK_AROUND: Speech::say("Looking around is not ready yet."); break;
+    case Listen::CMD_LOOK_AROUND: shell.goTo(0); Personality::requestLook(); break;
     case Listen::CMD_TIME: speakTime(); break;
-    case Listen::CMD_SLEEP: Speech::say("Good night."); faceScreen.setExpression(Expression::Sleepy, 10000); break;
-    case Listen::CMD_LOUDER: Speech::setVolume(255); Speech::say("Louder."); break;
-    case Listen::CMD_QUIETER: Speech::setVolume(150); Speech::say("Quieter."); break;
+    case Listen::CMD_SLEEP: shell.goTo(0); Personality::sleep(); break;
+    case Listen::CMD_LOUDER: Speech::setVolume(std::min(255, Speech::volumeNow() + 45)); Speech::say("Louder."); break;
+    case Listen::CMD_QUIETER: Speech::setVolume(std::max(120, Speech::volumeNow() - 45)); Speech::say("Quieter."); break;
     case Listen::CMD_FACE: shell.goTo(0); break;
     case Listen::CMD_LOG: shell.goTo(6); break;
     case Listen::CMD_DANCE: shell.goTo(0); Dance::start(); break;
@@ -162,6 +164,7 @@ void setup() {
   shell.begin(d);
   M5.Speaker.tone(660, 80); delay(100); M5.Speaker.tone(880, 120);
   LOGF("ready: psram %u KB free, bat %d%%", (unsigned)(ESP.getFreePsram() / 1024), M5.Power.getBatteryLevel());
+  Personality::event(Personality::Event::Boot);
 }
 
 // Loop profiler: max and total microseconds per section, reported every 5 s.
@@ -194,10 +197,11 @@ void loop() {
   // screen and not when the LCD is being touched (reaching for a button or the
   // face itself is already handled by touch).
   Proximity::update(now);
-  faceScreen.setInterest(Proximity::level());
-  Leds::setLevel(Proximity::level());
+  faceScreen.setInterest(Personality::asleep() ? 0 : Proximity::level());
+  Leds::setLevel(Personality::asleep() ? 0 : Proximity::level());
   Leds::update(now);
   Dance::update(now);
+  Speech::setMuted(faceScreen.muted());
   if (listenPendingAt && (int32_t)(millis() - listenPendingAt) >= 0) { listenPendingAt = 0; if (!Dance::active()) openListening(); }
   if (faceScreen.takeCentreTap()) raiseAttention("face tap");
   {
@@ -221,12 +225,12 @@ void loop() {
     faceScreen.setListening(Listen::isListening() ? (armed ? 2 : 1) : 0, Listen::level() * 8.0f);
     int cmd; auto ev = Listen::poll(cmd);
     if (ev == Listen::Event::Command) { Listen::stop(); handleCommand(cmd); }
-    else if (ev == Listen::Event::Timeout) { Listen::stop(); LOGF("listen: timeout"); }
+    else if (ev == Listen::Event::Timeout) { Listen::stop(); LOGF("listen: timeout"); Personality::event(Personality::Event::NoCommand); }
     if (Listen::isListening() && now > listenUntil) {
       static uint32_t drainUntil = 0;
       if (now <= listenUntil + 1) drainUntil = now + 6000;
       Listen::closeMic();
-      if (Listen::isDrained() || now > drainUntil) { Listen::stop(); LOGF("listen: window expired"); }
+      if (Listen::isDrained() || now > drainUntil) { Listen::stop(); LOGF("listen: window expired"); Personality::event(Personality::Event::NoCommand); }
     }
   }
   faceScreen.setSpeaking(Speech::isSpeaking() ? Speech::level() : (Recorder::state() == Recorder::State::Playing ? Recorder::level() : 0));
@@ -240,9 +244,9 @@ void loop() {
   }
   // Personality: anything the user does counts as activity; services holding
   // the audio path or the camera count as busy.
-  if (M5.Touch.getCount() > 0) Personality::noteActivity();
+  if (M5.Touch.getCount() > 0) { if (Personality::asleep()) raiseAttention("touch"); else Personality::noteActivity(); }
   Personality::update(now, shell.current() == &faceScreen,
-                      Listen::isListening() || Speech::isSpeaking() || Recorder::state() != Recorder::State::Idle || Camera::isLive(), Dance::active());
+                      Listen::isListening() || Recorder::state() != Recorder::State::Idle || Camera::isLive(), Dance::active());
   t0 = micros(); shell.update(now); profAdd(4, t0);
 
   static uint32_t lastTick = 0;
@@ -263,6 +267,8 @@ void loop() {
     else if (ch == 'l') shell.setTier(Tier::Local);
     else if (ch == 'a') raiseAttention("serial");
     else if (ch == '!') Dance::start();
+    else if (ch == 'U') faceScreen.toggleMute();
+    else if (ch == 'H' && Serial.peek() == ':') { Serial.read(); String v = Serial.readStringUntil('\n'); handleCommand(v.toInt()); }   // inject a command id
     else if (ch == 'n') shell.next();
     else if (ch == 'p') shell.prev();
     else if (ch == 'h') Gimbal::home();

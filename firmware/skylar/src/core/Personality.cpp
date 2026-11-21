@@ -4,6 +4,7 @@
 #include "Gimbal.h"
 #include "Proximity.h"
 #include "Config.h"
+#include "Speech.h"
 #include "../screens/FaceScreen.h"
 
 namespace {
@@ -28,13 +29,72 @@ constexpr int kLookSpeed = 150;
 
 uint32_t rnd(uint32_t lo, uint32_t hi) { return lo + esp_random() % (hi - lo + 1); }
 
+// ---- Phrases. Short, because local synthesis takes about a second to start.
+// Speech itself refuses when muted, so nothing here needs to check.
+struct Lines { const char* const* v; int n; int last; };
+const char* const kNotice[] = {"Oh?", "Hello?", "Who is there?", "What is that?", "Oh, hello.", "Is someone there?"};
+const char* const kLook[] = {"Just looking around.", "Let me have a look.", "What is over here?", "Looking.", "Anything new?"};
+const char* const kNoCommand[] = {"Okay.", "Never mind.", "I am here if you need me.", "All right.", "Maybe later."};
+const char* const kDrowsy[] = {"Getting sleepy.", "I might rest a while.", "So quiet.", "Time for a nap."};
+const char* const kWake[] = {"I am awake.", "Oh! Hello.", "Back again.", "I was only resting."};
+const char* const kMuse[] = {"Still here.", "Quiet today.", "All good here.", "Just thinking.", "Nice and calm.", "I like it here."};
+const char* const kPowerOn[] = {"Thank you. Power.", "Charging. Lovely.", "Ah, power."};
+const char* const kPowerOff[] = {"On battery now.", "Unplugged.", "Running on my own."};
+const char* const kLowBat[] = {"My battery is getting low.", "I could use a charge."};
+const char* const kSleep[] = {"Good night.", "Sleep well.", "Night night.", "Going to sleep."};
+const char* const kLookOk[] = {"Okay.", "Having a look.", "Sure."};
+const char* const kBoot[] = {"Hello. I am Skylar.", "Skylar here. Hello.", "Hello. I am awake."};
+#define LINES(a) Lines{a, (int)(sizeof(a) / sizeof(a[0])), -1}
+Lines lNotice = LINES(kNotice), lLook = LINES(kLook), lNoCommand = LINES(kNoCommand), lDrowsy = LINES(kDrowsy), lWake = LINES(kWake),
+      lMuse = LINES(kMuse), lPowerOn = LINES(kPowerOn), lPowerOff = LINES(kPowerOff), lLowBat = LINES(kLowBat), lBoot = LINES(kBoot), lSleep = LINES(kSleep), lLookOk = LINES(kLookOk);
+uint32_t lastSpoke = 0;
+constexpr uint32_t kChatterGapMs = 6000;    // never two remarks closer than this
+
+// percent: chance of speaking at all. force: ignore the gap (boot, low battery).
+bool say(Lines& l, int percent = 100, bool force = false) {
+  uint32_t now = millis();
+  if (!force && now - lastSpoke < kChatterGapMs) return false;
+  if ((int)(esp_random() % 100) >= percent) return false;
+  if (Speech::isSpeaking()) return false;
+  int pick; do { pick = esp_random() % l.n; } while (l.n > 1 && pick == l.last);
+  l.last = pick;
+  if (!Speech::say(l.v[pick])) return false;
+  lastSpoke = now;
+  return true;
+}
+
+// Resting expression per state.
+Expression baseFor(State s) {
+  switch (s) {
+    case State::LookingAround: return Expression::Curious;
+    case State::Drowsy: return Expression::Sleepy;
+    case State::Asleep: return Expression::Asleep;
+    case State::Dancing: return Expression::Happy;
+    default: return Expression::Neutral;       // Idle, Attentive, Busy
+  }
+}
+
+// Power and battery remarks
+bool usbKnown = false, usbState = false; uint32_t usbChangedAt = 0; bool usbPending = false;
+bool lowBatSaid = false;
+uint32_t noticedSince = 0, lastNoticeSay = 0, nextMuseAt = 0;
+bool servosOffForSleep = false, lookRequested = false;
+int bowStage = 0;
+constexpr uint32_t kSleepAfterDrowsyMs = 10 * 60000;
+
 void enter(State s, uint32_t now) {
   if (s == st) return;
   LOGF("state: %s -> %s", Personality::stateName(), 
-       s == State::Idle ? "Idle" : s == State::LookingAround ? "LookingAround" : s == State::Attentive ? "Attentive" : s == State::Busy ? "Busy" : s == State::Dancing ? "Dancing" : "Drowsy");
-  if (st == State::Drowsy) { if (face) face->setBase(Expression::Neutral); M5StackChan.Display().setBrightness(config.brightness); }
+       s == State::Idle ? "Idle" : s == State::LookingAround ? "LookingAround" : s == State::Attentive ? "Attentive" : s == State::Busy ? "Busy" : s == State::Dancing ? "Dancing" : s == State::Asleep ? "Asleep" : "Drowsy");
+  State from = st;
+  if (from == State::Drowsy || from == State::Asleep) M5StackChan.Display().setBrightness(config.brightness);
   st = s; stateSince = now;
-  if (s == State::Drowsy) { if (face) face->setBase(Expression::Sleepy); M5StackChan.Display().setBrightness(40); }
+  if (face) face->setBase(baseFor(s));
+  if (s == State::Drowsy) { M5StackChan.Display().setBrightness(40); say(lDrowsy); }
+  else if (s == State::Asleep) M5StackChan.Display().setBrightness(8);
+  else if (from == State::Drowsy || from == State::Asleep) say(lWake, 100, true);
+  else if (s == State::LookingAround) say(lLook, 35);
+  if (s == State::Idle) nextMuseAt = now + rnd(4 * 60000, 8 * 60000);
 }
 
 void goHome() { Gimbal::home(); if (face) face->lookAt(0, 0); }
@@ -54,7 +114,7 @@ void Personality::begin(FaceScreen* f) { face = f; lastActivity = stateSince = m
 void Personality::noteActivity() { activity = true; }
 State Personality::state() { return st; }
 const char* Personality::stateName() {
-  switch (st) { case State::Idle: return "Idle"; case State::LookingAround: return "LookingAround"; case State::Attentive: return "Attentive"; case State::Busy: return "Busy"; case State::Dancing: return "Dancing"; default: return "Drowsy"; }
+  switch (st) { case State::Idle: return "Idle"; case State::LookingAround: return "LookingAround"; case State::Attentive: return "Attentive"; case State::Busy: return "Busy"; case State::Dancing: return "Dancing"; case State::Asleep: return "Asleep"; default: return "Drowsy"; }
 }
 void Personality::lookNow() { if (st == State::Idle) forceLook = true; else LOGF("look: only from Idle (now %s)", stateName()); }
 
@@ -64,7 +124,68 @@ bool Personality::onUsbPower() {
   return M5.Power.getVBUSVoltage() > 4200 || M5.Power.isCharging() == m5::Power_Class::is_charging || M5StackChan.getBatteryCurrent() < -0.01f;
 }
 
+bool Personality::asleep() { return st == State::Asleep; }
+
+// Sleep: head bows, eyes close, screen nearly off, LEDs dark, servos unpowered
+// after the head has settled. Nothing moves or speaks until woken by a tap,
+// a touch on the screen or a close approach.
+void Personality::sleep() {
+  if (st == State::Asleep) return;
+  uint32_t now = millis();
+  say(lSleep, 100, true);
+  Gimbal::lookTo(0, 8, 300);
+  if (face) face->lookAt(0, 0.6f);
+  servosOffForSleep = false; bowStage = 0;
+  enter(State::Asleep, now);
+}
+
+void Personality::wake() {
+  if (st != State::Asleep) return;
+  uint32_t now = millis();
+  if (servosOffForSleep) { Gimbal::setPowered(true); servosOffForSleep = false; }
+  enter(State::Attentive, now);        // restores brightness, expression, says a wake line
+  lastActivity = now; activity = false;
+  goHome();
+}
+
+void Personality::requestLook() { lookRequested = true; }
+
+void Personality::event(Event e) {
+  switch (e) {
+    case Event::Boot: say(lBoot, 100, true); break;
+    case Event::NoCommand: say(lNoCommand, 60); break;
+  }
+}
+
+static void trackPower(uint32_t now) {
+  static uint32_t lastCheck = 0;
+  if (now - lastCheck < 1000) return;
+  lastCheck = now;
+  bool usb = Personality::onUsbPower();
+  if (!usbKnown) { usbKnown = true; usbState = usb; return; }
+  if (usb != usbState && !usbPending) { usbPending = true; usbChangedAt = now; }
+  if (usbPending && now - usbChangedAt >= 3000) {            // debounce: must hold for 3 s
+    usbPending = false;
+    if (usb != usbState) { usbState = usb; LOGF("power: %s", usb ? "USB connected" : "on battery"); say(usb ? lPowerOn : lPowerOff, 100, true); if (usb) lowBatSaid = false; }
+  }
+  int bat = M5.Power.getBatteryLevel();
+  if (!usb && bat > 0 && bat < 20 && !lowBatSaid) { lowBatSaid = true; LOGF("power: battery low (%d%%)", bat); say(lLowBat, 100, true); }
+}
+
 void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
+  trackPower(now);
+  if (st == State::Asleep) {
+    // The servos may have only just been powered up again (after a listening
+    // window), and a move sent in that moment is lost, so the bow is repeated.
+    uint32_t t = now - stateSince;
+    if (!servosOffForSleep) {
+      if (bowStage == 0 && t >= 700) { Gimbal::lookTo(0, 8, 300); bowStage = 1; }
+      else if (bowStage == 1 && t >= 1800) { Gimbal::lookTo(0, 8, 300); bowStage = 2; }
+      else if (t >= 5000) { LOGF("sleep: head at yaw %d pitch %d, servos off", Gimbal::yaw(), Gimbal::pitch()); Gimbal::setPowered(false); servosOffForSleep = true; }
+    }
+    activity = false; lookRequested = false;
+    return;
+  }
   if (dancing) { enter(State::Dancing, now); lastActivity = now; activity = false; return; }
   if (st == State::Dancing) { enter(State::Attentive, now); lastActivity = now; }
   if (busy) {
@@ -72,6 +193,13 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
     enter(State::Busy, now); lastActivity = now; activity = false; return;
   }
   if (st == State::Busy) { enter(State::Attentive, now); lastActivity = now; }
+  if (lookRequested) {                      // asked for by voice: allowed whatever the power state
+    lookRequested = false; activity = false; lastActivity = now;
+    say(lLookOk, 100, true);
+    glancesLeft = 3; pickTarget(); phase = Phase::Moving; phaseSince = now;
+    enter(State::LookingAround, now);
+    return;
+  }
   if (activity) {
     activity = false; lastActivity = now;
     if (st == State::LookingAround) {
@@ -83,6 +211,13 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
     return;
   }
   // Something within ~15 cm in the facing direction (below the attention trigger).
+  // Remark on something noticed, once it has stayed ~1.2 s without becoming full attention.
+  if (Proximity::noticed()) {
+    if (!noticedSince) noticedSince = now;
+    if (now - noticedSince >= 1200 && Proximity::level() < 0.999f && (lastNoticeSay == 0 || now - lastNoticeSay > 25000)) {
+      if (say(lNotice)) lastNoticeSay = now;
+    }
+  } else noticedSince = 0;
   if (Proximity::noticed()) {
     if (st == State::LookingAround) {
       if (phase != Phase::Paused && phase != Phase::Returning) {
@@ -103,6 +238,7 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
       break;
     case State::Idle: {
       if (quiet >= kDrowsyMs && !onUsbPower()) { enter(State::Drowsy, now); break; }
+      if (nextMuseAt && (int32_t)(now - nextMuseAt) >= 0) { say(lMuse, 60); nextMuseAt = now + rnd(4 * 60000, 8 * 60000); }
       bool due = forceLook || quiet >= nextLookAfter;
       if (!due) break;
       bool clear = !Proximity::noticed();
@@ -141,6 +277,7 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
     }
     case State::Drowsy:
       if (onUsbPower()) { enter(State::Idle, now); }
+      else if (now - stateSince >= kSleepAfterDrowsyMs) sleep();
       break;
     default: break;
   }
