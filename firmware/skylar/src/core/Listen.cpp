@@ -59,9 +59,10 @@ const sr_cmd_t kCommands[] = {
   {CMD_FACE, "show your face"},
   {CMD_LOG, "show the log"},
   {CMD_HELLO, "hello skylar"}, {CMD_HELLO, "hi skylar"}, {CMD_HELLO, "hey skylar"}, {CMD_HELLO, "hello there"},
+  {CMD_DANCE, "dance for me"}, {CMD_DANCE, "lets dance"}, {CMD_DANCE, "start dancing"}, {CMD_DANCE, "do a dance"}, {CMD_DANCE, "dance"},
 };
 const char* kNames[CMD_COUNT] = {"record", "stop", "photo", "look at me", "look around", "time",
-                                 "sleep", "louder", "quieter", "face", "log", "hello"};
+                                 "sleep", "louder", "quieter", "face", "log", "hello", "dance"};
 
 void captureTask(void*) {
   int fill = 0;

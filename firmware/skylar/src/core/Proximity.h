@@ -14,5 +14,12 @@ float cm();                           // rough distance estimate, 30 = nothing i
 Zone zone();
 bool approached();                    // true once when something comes within ~4 cm and stays 250 ms
 int ambient();                        // ALS channel 0 at 96x gain
+int smoothed();                       // exponentially averaged count
+float level();                        // 0 = out of range (20 cm) .. 1 = attention threshold, log scale
+bool noticed();                       // something within ~20 cm
+void setAttentionCount(int c);        // counts above baseline, default 105 (~12 cm)
+void setNoticeCount(int c);           // counts above baseline, default 16 (~20 cm)
+int base();                           // tracked resting count
+int attentionAt();
 bool ok();
 }

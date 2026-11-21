@@ -9,6 +9,9 @@ void begin(int pitchHome);
 void nudgePitch(int deltaDeg);
 void turnYawBy(int deltaDeg);                   // position move, clamped to the window
 void home();
+void lookTo(int yawDeg, int pitchDeg, int speed);   // absolute, clamped; no logging (used by idle behaviours)
+bool moving();
+void stop();                                   // halt where it is
 void setPowered(bool on);                      // servo supply; off while recording (mic noise) and for deep idle
 int yaw();                                      // degrees as reported by the servo
 int pitch();

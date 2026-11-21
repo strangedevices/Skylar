@@ -46,7 +46,7 @@ void FaceScreen::onButton(Side side, int idx) {
 void FaceScreen::onPanelRelease(int16_t x, int16_t y, bool wasClick) {
   if (!wasClick) return;
   int cx = x - 120, cy = y - 119;
-  if (abs(cx) < 40 && abs(cy) < 40) { LOGF("panel centre tap at %d,%d", x, y); attention(); return; }
+  if (abs(cx) < 40 && abs(cy) < 40) { LOGF("panel centre tap at %d,%d", x, y); _centreTap = true; return; }
   // Touch away from the centre: look there and move the head that way.
   // Horizontal: up to 30 deg of yaw at the panel edge (right = negative yaw).
   // Vertical: up to 15 deg of pitch at the top/bottom edge (top = look up).
@@ -74,6 +74,7 @@ void FaceScreen::setExpression(Expression e, uint32_t holdMs) {
 void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   if (_exprUntil && nowMs > _exprUntil) { _expr = _base; _exprUntil = 0; }
   // Idle wander of the gaze every few seconds.
+  if (_interest > 0.08f) { _lookX = 0; _lookY = 0; _lastWander = nowMs; }   // watching what is in front
   if (nowMs - _lastWander > 2500 + (nowMs % 2000)) {
     _lastWander = nowMs;
     if (_expr == Expression::Neutral) lookAt(((int)(nowMs / 7) % 100 - 50) / 80.0f, ((int)(nowMs / 11) % 60 - 30) / 90.0f);
@@ -94,7 +95,7 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
   p.fillScreen(kBg);
   drawHair(p);
   // Eyes
-  const int eyeY = 92, eyeDX = 56, eyeW = 44, eyeH = _expr == Expression::Alert ? 56 : 48;
+  const int eyeY = 92, eyeDX = 56, eyeW = 44 + (int)(_interest * 6), eyeH = (_expr == Expression::Alert ? 56 : 48) + (int)(_interest * 14);   // eyes widen as something approaches
   for (int s = -1; s <= 1; s += 2) {
     int ex = 120 + s * eyeDX, ey = eyeY;
     int h = (int)(eyeH * blink); if (h < 3) h = 3;
@@ -105,7 +106,7 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
     } else {
       p.fillRoundRect(ex - eyeW / 2, ey - h / 2, eyeW, h, r, kEye);
       int px = ex + (int)(_curX * 12), py = ey + (int)(_curY * 8);
-      int pr = _expr == Expression::Curious ? 12 : 9;
+      int pr = (_expr == Expression::Curious ? 12 : 9) + (int)(_interest * 6);   // and pupils dilate
       if (h > 10) p.fillCircle(px, py, pr, kPupil);
       if (h > 10) p.fillCircle(px - 3, py - 3, 3, kEye);          // glint
     }

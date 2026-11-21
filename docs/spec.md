@@ -125,20 +125,40 @@ tiers.
 
 ## 5. Offline personality: a state machine
 
-Designed together later. Starting skeleton:
+First version built 21 Nov 2026 (`core/Personality.cpp`). Home is head front
+and centre, as a person's would be.
 
 ```
-Sleeping -> (attention) -> Waking -> Idle
-Idle -> (attention) -> Alert -> Listening -> (command) -> Acting -> Idle
-Idle -> (timer, nothing recording) -> LookingAround -> Idle
-Idle -> (long quiet) -> Drowsy -> Sleeping
-Any -> (battery low) -> LowPower
-Any -> (charging plugged) -> Charging overlay
-Acting covers Recording, Photographing, Playing, Speaking
+Attentive --(8 s with no activity)--> Idle        head returns to centre
+Idle --(15-45 s quiet, allowed)--> LookingAround  one or two slow glances, then centre
+LookingAround --(any activity or something near)--> Attentive, head to centre
+any --(listening, speaking, recording, playing, camera live)--> Busy --> Attentive
+Idle --(5 min quiet, on battery)--> Drowsy        sleepy face, dim screen; activity or USB wakes
 ```
 
-Each state owns a face expression, a gimbal behaviour, an LED pattern, and the
-phrases Skylar may say. Phrases come from Pico TTS or recorded WAVs on SD.
+- **Activity** is a touch on the screen, a top-sensor gesture, anything in
+  proximity range, or a recognised command.
+- **Looking around is allowed** only on the Face screen, when the battery is
+  above 50 % or USB power is present (VBUS at the PMIC, or charging
+  current), and when proximity reads clear. A glance is yaw 20-70 degrees
+  either side, pitch 30-60, slow; the eyes lead the head. Each glance stores
+  the proximity count for its 30-degree yaw sector, the seed of the spatial
+  map.
+- **Dance** (built 21 Nov, `core/Dance.cpp`): "dance", "dance for me",
+  "lets dance", "start dancing" or "do a dance". Six move patterns on a
+  430 ms beat (side to side, headbang, diagonal, shimmy, wide sweep, box
+  step) changing every eight beats, faces cycling happy/alert/curious, LED
+  colour flashes on the beat and a shout every three seconds ("Yeah!",
+  "Dance!", "Let's go!" ...). Runs until attention is raised, ignoring it
+  for the first five seconds, with a 60 s cap. No full spins yet.
+- **Attention** from every source (top tap, face-centre tap, close approach)
+  goes through one handler. Proximity drives a continuous reaction: eyes
+  widen, pupils dilate and the body LEDs fill as something approaches;
+  notice band from ~20 cm freezes a look-around with a questioning face;
+  attention at ~12 cm. Thresholds are counts above a tracked baseline.
+- Still to design together: expressions and phrases per state, reactions to
+  being moved (IMU), low-battery behaviour, a real sleep state.
+
 Voice commands (MultiNet7 English, custom phrase list) in Listening: start
 recording, stop, take a photo/picture, look at me, look around, what time is
 it, go to sleep, louder/speak up, quieter, show your face, show the log, and
@@ -147,7 +167,6 @@ opens a 10 s window; "speak now" appears after ~1 s; the recogniser is fed
 at 70 % real time from a deep buffer (the model needs a whole core), so a
 command lands about 3 s after it is spoken. Four for four live. Speak from
 normal desk distance; within 10 cm the mics overload.*
-
 ## 6. Gimbal and spatial model
 
 - Pitch: BSP range 0 to 90 degrees; Skylar clamps to 5 to 85.

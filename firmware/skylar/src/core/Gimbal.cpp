@@ -39,5 +39,10 @@ void Gimbal::setPowered(bool on) {
 }
 
 void Gimbal::home() { M5StackChan.Motion.move(0, pitchHomeDeg * 10, 300); LOGF("gimbal: home"); }
+void Gimbal::lookTo(int yawDeg, int pitchDeg, int speed) {
+  M5StackChan.Motion.move(clampi(yawDeg, -kYawPosLimit, kYawPosLimit) * 10, clampi(pitchDeg, kPitchMin, kPitchMax) * 10, speed);
+}
+bool Gimbal::moving() { return M5StackChan.Motion.isMoving(); }
+void Gimbal::stop() { M5StackChan.Motion.stop(); }
 int Gimbal::yaw() { return M5StackChan.Motion.getCurrentYawAngle() / 10; }
 int Gimbal::pitch() { return M5StackChan.Motion.getCurrentPitchAngle() / 10; }

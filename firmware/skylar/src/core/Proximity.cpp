@@ -8,7 +8,15 @@ const uint8_t LTR = 0x23;
 bool present = false;
 int hist[3] = {0, 0, 0}; int hi = 0;
 int filtered = 0, amb = 0;
-uint32_t lastSample = 0, closeSince = 0;
+float smooth = 26;                 // exponential average of the filtered count (~300 ms)
+float baseline = 26;               // resting count with nothing in range; tracked slowly
+// Thresholds are counts ABOVE the baseline. Palm calibration, baseline 26:
+// 20 cm = +16, 15 cm = +56, 12 cm = +105, 10 cm = +160, 7 cm = +265, 5 cm = +675.
+// Beyond ~22 cm the signal is inside the noise (+/-6), so that is the limit.
+int startAbove = 6;                // reaction begins (~22-25 cm)
+int noticeAbove = 16;              // "something is there" (~20 cm)
+int attentionAbove = 105;          // approach event (~12 cm)
+uint32_t lastSample = 0, closeSince = 0, lastBaseAdj = 0;
 bool closeLatched = false, approachFlag = false;
 Proximity::Zone z = Proximity::Zone::Clear;
 
@@ -34,14 +42,29 @@ void Proximity::begin() {
 bool Proximity::ok() { return present; }
 int Proximity::raw() { return filtered; }
 int Proximity::ambient() { return amb; }
+int Proximity::smoothed() { return (int)smooth; }
+int Proximity::base() { return (int)baseline; }
 Proximity::Zone Proximity::zone() { return z; }
 bool Proximity::approached() { bool f = approachFlag; approachFlag = false; return f; }
+bool Proximity::noticed() { return smooth - baseline >= noticeAbove; }
+void Proximity::setAttentionCount(int c) { attentionAbove = c < 30 ? 30 : c; LOGF("prox: attention at +%d over baseline", attentionAbove); }
+void Proximity::setNoticeCount(int c) { noticeAbove = c < 8 ? 8 : c; LOGF("prox: notice at +%d over baseline", noticeAbove); }
+int Proximity::attentionAt() { return attentionAbove; }
+
+// 0 where the reaction starts, 1 at the attention threshold, on a log scale.
+float Proximity::level() {
+  float d = smooth - baseline;
+  if (!present || d <= startAbove) return 0;
+  float v = (logf(d) - logf((float)startAbove)) / (logf((float)attentionAbove) - logf((float)startAbove));
+  return v > 1 ? 1 : v;
+}
 
 float Proximity::cm() {
-  if (filtered >= kCount[0]) return 2.0f;
+  int c = (int)(smooth - baseline) + 26;         // table was taken at baseline 26
+  if (c >= kCount[0]) return 2.0f;
   for (int i = 0; i < 6; ++i)
-    if (filtered >= kCount[i + 1]) {
-      float t = (logf(filtered) - logf(kCount[i + 1])) / (logf(kCount[i]) - logf(kCount[i + 1]));
+    if (c >= kCount[i + 1]) {
+      float t = (logf(c) - logf(kCount[i + 1])) / (logf(kCount[i]) - logf(kCount[i + 1]));
       return kCm[i + 1] + (kCm[i] - kCm[i + 1]) * t;
     }
   return 30.0f;
@@ -55,18 +78,25 @@ void Proximity::update(uint32_t now) {
   hist[hi] = ((b[1] & 0x07) << 8) | b[0]; hi = (hi + 1) % 3;
   int s[3] = {hist[0], hist[1], hist[2]}; std::sort(s, s + 3);
   filtered = s[1];                                                                // median of 3
+  smooth = smooth * 0.85f + filtered * 0.15f;
   uint8_t a[4];
   if (M5.In_I2C.readRegister(LTR, 0x88, a, 4, 400000) && !(a[2] == 0xFF && a[3] == 0xFF)) amb = a[2] | (a[3] << 8);
 
-  // Zones with hysteresis-free thresholds from the calibration.
-  z = filtered >= 700 ? Zone::Close : (filtered >= 185 ? Zone::Near : (filtered >= 42 ? Zone::Far : Zone::Clear));
+  // Baseline: follows the signal down quickly (things only add reflection) and
+  // creeps up one count every 5 s, so a permanently nearer surface is learned in minutes
+  // while a hand held for a few seconds is not.
+  if (smooth < baseline) baseline = baseline * 0.8f + smooth * 0.2f;
+  else if (now - lastBaseAdj >= 5000) { lastBaseAdj = now; if (smooth - baseline > 2) baseline += 1; }
 
-  // Approach event: within ~4 cm (count >= 1000) for 250 ms; re-arms below 300 (~7 cm).
-  if (filtered >= 1000) {
+  float d = smooth - baseline;
+  z = d >= 675 ? Zone::Close : (d >= 160 ? Zone::Near : (d >= noticeAbove ? Zone::Far : Zone::Clear));
+
+  // Approach event: at or above the attention threshold for 250 ms; re-arms below half of it.
+  if (filtered - baseline >= attentionAbove) {
     if (!closeSince) closeSince = now;
     if (!closeLatched && now - closeSince >= 250) { closeLatched = true; approachFlag = true; }
   } else {
     closeSince = 0;
-    if (filtered < 300) closeLatched = false;
+    if (filtered - baseline < attentionAbove / 2) closeLatched = false;
   }
 }

@@ -16,9 +16,12 @@ class FaceScreen : public Screen {
   void lookAt(float nx, float ny);         // -1..1, where the eyes point
   void setExpression(Expression e, uint32_t holdMs = 0);
   void setSpeaking(float level) { _speak = level; }
+  void setInterest(float v) { _interest = v; }   // 0..1 from proximity: eyes widen, pupils dilate
+  void setBase(Expression e) { _base = e; if (!_exprUntil) _expr = e; }   // resting expression
   void attention();                        // tap on top sensor or centre
   void setListening(int state, float level) { _listenState = state; _listenLevel = level; }   // 0 off, 1 settling, 2 speak now
   bool muted() const { return _muted; }
+  bool takeCentreTap() { bool t = _centreTap; _centreTap = false; return t; }   // main turns this into attention
   void holdHalfBlink(bool on) { _holdHalfBlink = on; }   // debug: freeze eyes half closed
 
  private:
@@ -30,5 +33,7 @@ class FaceScreen : public Screen {
   bool _muted = false;
   uint32_t _lastWander = 0;
   bool _holdHalfBlink = false;
+  float _interest = 0;
+  bool _centreTap = false;
   int _listenState = 0; float _listenLevel = 0;
 };

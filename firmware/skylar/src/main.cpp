@@ -18,6 +18,9 @@
 #include "core/Speech.h"
 #include "core/Listen.h"
 #include "core/Proximity.h"
+#include "core/Personality.h"
+#include "core/Leds.h"
+#include "core/Dance.h"
 #include "core/sr/sky_sr.h"
 
 static Shell shell;
@@ -30,6 +33,7 @@ static StubScreen transcribeScreen("Transcribe", "online only, soon");
 static StubScreen settingsScreen("Settings", "wifi, volume, soon");
 static bool sdOk = false;
 static uint32_t listenUntil = 0;
+static uint32_t listenPendingAt = 0;
 
 static void openListening() {
   if (Recorder::state() != Recorder::State::Idle || Speech::isSpeaking()) return;
@@ -47,6 +51,21 @@ static void speakTime() {
   Speech::say(s);
 }
 
+// Every attention source comes through here. A dance in progress is stopped by
+// attention once it has run its minimum time; before that, attention is ignored.
+static void raiseAttention(const char* source) {
+  Personality::noteActivity();
+  if (Dance::active()) {
+    if (!Dance::requestStop()) return;
+    LOGF("attention (%s) ended the dance", source);
+    faceScreen.attention(); shell.goTo(0);
+    listenPendingAt = millis() + 1000;      // let the head get home before servo power drops for listening
+    return;
+  }
+  LOGF("attention: %s", source);
+  faceScreen.attention(); shell.goTo(0); openListening();
+}
+
 static void handleCommand(int cmd) {
   LOGF("command: %s (phrase %d)", Listen::cmdName(cmd), Listen::lastPhraseId());
   faceScreen.setExpression(Expression::Happy, 1200);
@@ -62,7 +81,13 @@ static void handleCommand(int cmd) {
     case Listen::CMD_QUIETER: Speech::setVolume(150); Speech::say("Quieter."); break;
     case Listen::CMD_FACE: shell.goTo(0); break;
     case Listen::CMD_LOG: shell.goTo(6); break;
-    case Listen::CMD_HELLO: Speech::say("Hello. I am Skylar."); break;
+    case Listen::CMD_DANCE: shell.goTo(0); Dance::start(); break;
+    case Listen::CMD_HELLO: {
+      static const char* kHello[] = {"Hello.", "Hi there.", "Hey.", "Hello again.", "Hi.", "Good to see you.", "Hello there.", "Hey, hello."};
+      static int last = -1; int pick;
+      do { pick = esp_random() % 8; } while (pick == last);
+      last = pick; Speech::say(kHello[pick]); break;
+    }
     default: break;
   }
 }
@@ -120,6 +145,9 @@ void setup() {
   Camera::begin();
   Speech::begin();
   Proximity::begin();
+  Personality::begin(&faceScreen);
+  Leds::begin();
+  Dance::begin(&faceScreen);
   Listen::begin();
   TopSensor::begin();
 
@@ -152,11 +180,13 @@ void loop() {
   // Top touch sensor: click = attention, swipes nudge pitch (direction mapping to be confirmed).
   t0 = micros();
   t0 = micros();
-  switch (TopSensor::update(now)) {
-    case TopSensor::Event::Click: faceScreen.attention(); shell.goTo(0); openListening(); break;
-    case TopSensor::Event::SwipeForward: Gimbal::nudgePitch(+10); break;
-    case TopSensor::Event::SwipeBackward: Gimbal::nudgePitch(-10); break;
-    case TopSensor::Event::Hold: Gimbal::nudgePitch(-10); break;   // reliable fallback for look down
+  auto topEv = TopSensor::update(now);
+  if (topEv != TopSensor::Event::None) Personality::noteActivity();
+  switch (topEv) {
+    case TopSensor::Event::Click: raiseAttention("top tap"); break;
+    case TopSensor::Event::SwipeForward: if (!Dance::active()) Gimbal::nudgePitch(+10); break;
+    case TopSensor::Event::SwipeBackward: if (!Dance::active()) Gimbal::nudgePitch(-10); break;
+    case TopSensor::Event::Hold: if (!Dance::active()) Gimbal::nudgePitch(-10); break;   // reliable fallback for look down
     default: break;
   }
   profAdd(1, t0);
@@ -164,6 +194,12 @@ void loop() {
   // screen and not when the LCD is being touched (reaching for a button or the
   // face itself is already handled by touch).
   Proximity::update(now);
+  faceScreen.setInterest(Proximity::level());
+  Leds::setLevel(Proximity::level());
+  Leds::update(now);
+  Dance::update(now);
+  if (listenPendingAt && (int32_t)(millis() - listenPendingAt) >= 0) { listenPendingAt = 0; if (!Dance::active()) openListening(); }
+  if (faceScreen.takeCentreTap()) raiseAttention("face tap");
   {
     static uint32_t lastLcdTouch = 0;
     if (M5.Touch.getCount() > 0) lastLcdTouch = now;
@@ -171,7 +207,7 @@ void loop() {
       bool onFace = shell.current() == &faceScreen;
       bool touching = now - lastLcdTouch < 700;
       LOGF("prox: approach (count %d)%s", Proximity::raw(), !onFace ? ", ignored: not on Face" : (touching ? ", ignored: screen touch" : ""));
-      if (onFace && !touching) { faceScreen.attention(); openListening(); }
+      if (onFace && !touching) { Leds::flash(120, 120, 120, 250); raiseAttention("approach"); }
     }
   }
   t0 = micros(); Recorder::update(now); profAdd(2, t0);
@@ -202,28 +238,38 @@ void loop() {
     if (lst != stepped) { stepped = lst; vTaskPrioritySet(nullptr, lst ? 4 : 6); }
     shell.setFrameInterval(lst ? 250 : 66);
   }
+  // Personality: anything the user does counts as activity; services holding
+  // the audio path or the camera count as busy.
+  if (M5.Touch.getCount() > 0) Personality::noteActivity();
+  Personality::update(now, shell.current() == &faceScreen,
+                      Listen::isListening() || Speech::isSpeaking() || Recorder::state() != Recorder::State::Idle || Camera::isLive(), Dance::active());
   t0 = micros(); shell.update(now); profAdd(4, t0);
 
   static uint32_t lastTick = 0;
   if (now - lastTick >= 30000) {
     lastTick = now;
-    LOGF("tick: bat %d%% yaw %d pitch %d prox %d (%.0f cm) light %d", M5.Power.getBatteryLevel(), Gimbal::yaw(), Gimbal::pitch(), Proximity::raw(), Proximity::cm(), Proximity::ambient());
+    LOGF("tick: %s bat %d%% usb %d (vbus %d mV, chg %d, ina %.0f mA) yaw %d pitch %d prox %d light %d", Personality::stateName(), M5.Power.getBatteryLevel(), (int)Personality::onUsbPower(), (int)M5.Power.getVBUSVoltage(), (int)M5.Power.isCharging(), M5StackChan.getBatteryCurrent() * 1000, Gimbal::yaw(), Gimbal::pitch(), Proximity::raw(), Proximity::ambient());
   }
 
   // Serial test hooks: w = working border on/off, o/t/l = tier colours, a = attention
   t0 = micros();
   while (Serial.available()) {
     char ch = (char)Serial.read();
+    if (ch != 'r' && ch != 'O' && ch != 'j' && ch != 'q') Personality::noteActivity();   // read-only commands do not count
     static bool working = false;
     if (ch == 'w') { working = !working; shell.setWorking(working); LOGF("border working %d", (int)working); }
     else if (ch == 'o') shell.setTier(Tier::Online);
     else if (ch == 't') shell.setTier(Tier::Tethered);
     else if (ch == 'l') shell.setTier(Tier::Local);
-    else if (ch == 'a') { faceScreen.attention(); shell.goTo(0); openListening(); }
+    else if (ch == 'a') raiseAttention("serial");
+    else if (ch == '!') Dance::start();
     else if (ch == 'n') shell.next();
     else if (ch == 'p') shell.prev();
     else if (ch == 'h') Gimbal::home();
-    else if (ch == 'O') LOGF("prox: count %d, %.1f cm, zone %d, light %d", Proximity::raw(), Proximity::cm(), (int)Proximity::zone(), Proximity::ambient());
+    else if (ch == 'j') Personality::lookNow();
+    else if (ch == 'A' && Serial.peek() == ':') { Serial.read(); String v = Serial.readStringUntil('\n'); Proximity::setAttentionCount(v.toInt()); }
+    else if (ch == 'N' && Serial.peek() == ':') { Serial.read(); String v = Serial.readStringUntil('\n'); Proximity::setNoticeCount(v.toInt()); }
+    else if (ch == 'O') LOGF("prox: count %d smooth %d baseline %d level %.2f (%.1f cm) attention at +%d, light %d", Proximity::raw(), Proximity::smoothed(), Proximity::base(), Proximity::level(), Proximity::cm(), Proximity::attentionAt(), Proximity::ambient());
     else if (ch == 'K') openListening();
     else if (ch == 'V') { SD.remove("/skylar/replay.wav"); bool ok = SD.rename("/skylar/listen-debug.wav", "/skylar/replay.wav"); LOGF("kept debug wav as replay.wav: %d", (int)ok); }
     else if (ch == 'v') { static bool rp = false; rp = !rp; Listen::setReplay(rp ? "/skylar/replay.wav" : "", 1000); }
