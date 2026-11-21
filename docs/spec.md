@@ -70,7 +70,9 @@ Not a wake-word device. Skylar comes to attention on:
 - a click on the top touch sensor (Si12T, three zones, BSP decodes click and
   forward/backward swipe);
 - a tap near the centre of the central panel on the face screen;
-- a very close proximity reading (threshold calibrated per unit).
+- a very close proximity reading: a hand within about 4 cm of the front for
+  a quarter of a second, on the Face screen only and not while the LCD is
+  being touched. *Built 21 Nov; see the calibration table in hardware.md.*
 
 On attention Skylar: brightens the face, turns toward the stimulus if it can
 infer a direction (touch panel zone, screen touch position, or the most
@@ -205,7 +207,15 @@ The card is FAT32 and readable on a PC, so everything is plain files.
 
 NFC and IR (hardware works, no use case yet), BLE, OTA updates, multi-user.
 
-## 10. Open research
+## 10. Hardware mods under consideration
+
+- **Pop filters over the mic ports.** The MEMS mics overload to full scale
+  when spoken to within ~10 cm, and plosives at normal distance show as
+  spikes. A small foam or mesh windscreen over the two mic ports on the
+  CoreS3 front would tame both. Check that it does not cover the LTR-553
+  proximity window or the camera.
+
+## 11. Open research
 
 - Confirm esp-picotts builds in the Arduino environment and how long a
   sentence takes to synthesise on the S3.

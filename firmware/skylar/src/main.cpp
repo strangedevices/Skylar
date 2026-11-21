@@ -17,6 +17,7 @@
 #include "core/Camera.h"
 #include "core/Speech.h"
 #include "core/Listen.h"
+#include "core/Proximity.h"
 #include "core/sr/sky_sr.h"
 
 static Shell shell;
@@ -118,6 +119,7 @@ void setup() {
   LOGF("mic: magnification %d, spk rate %lu", (int)M5.Mic.config().magnification, (unsigned long)M5.Speaker.config().sample_rate);
   Camera::begin();
   Speech::begin();
+  Proximity::begin();
   Listen::begin();
   TopSensor::begin();
 
@@ -158,6 +160,20 @@ void loop() {
     default: break;
   }
   profAdd(1, t0);
+  // Proximity attention: a hand within ~4 cm of the front, but only on the Face
+  // screen and not when the LCD is being touched (reaching for a button or the
+  // face itself is already handled by touch).
+  Proximity::update(now);
+  {
+    static uint32_t lastLcdTouch = 0;
+    if (M5.Touch.getCount() > 0) lastLcdTouch = now;
+    if (Proximity::approached()) {
+      bool onFace = shell.current() == &faceScreen;
+      bool touching = now - lastLcdTouch < 700;
+      LOGF("prox: approach (count %d)%s", Proximity::raw(), !onFace ? ", ignored: not on Face" : (touching ? ", ignored: screen touch" : ""));
+      if (onFace && !touching) { faceScreen.attention(); openListening(); }
+    }
+  }
   t0 = micros(); Recorder::update(now); profAdd(2, t0);
   t0 = micros(); Camera::update(now); Log::update(now); profAdd(3, t0);
   t0 = micros(); Speech::update(now); profAdd(3, t0);
@@ -191,7 +207,7 @@ void loop() {
   static uint32_t lastTick = 0;
   if (now - lastTick >= 30000) {
     lastTick = now;
-    LOGF("tick: bat %d%% yaw %d pitch %d", M5.Power.getBatteryLevel(), Gimbal::yaw(), Gimbal::pitch());
+    LOGF("tick: bat %d%% yaw %d pitch %d prox %d (%.0f cm) light %d", M5.Power.getBatteryLevel(), Gimbal::yaw(), Gimbal::pitch(), Proximity::raw(), Proximity::cm(), Proximity::ambient());
   }
 
   // Serial test hooks: w = working border on/off, o/t/l = tier colours, a = attention
@@ -207,6 +223,7 @@ void loop() {
     else if (ch == 'n') shell.next();
     else if (ch == 'p') shell.prev();
     else if (ch == 'h') Gimbal::home();
+    else if (ch == 'O') LOGF("prox: count %d, %.1f cm, zone %d, light %d", Proximity::raw(), Proximity::cm(), (int)Proximity::zone(), Proximity::ambient());
     else if (ch == 'K') openListening();
     else if (ch == 'V') { SD.remove("/skylar/replay.wav"); bool ok = SD.rename("/skylar/listen-debug.wav", "/skylar/replay.wav"); LOGF("kept debug wav as replay.wav: %d", (int)ok); }
     else if (ch == 'v') { static bool rp = false; rp = !rp; Listen::setReplay(rp ? "/skylar/replay.wav" : "", 1000); }

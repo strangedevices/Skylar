@@ -224,3 +224,28 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   (peaks 8-10k at gain 4). Greeting phrases "hi skylar" and "hey skylar"
   score 0.40-0.57 on clean captures; bare "hello" is dropped (two syllables).
   Detection threshold set explicitly to 0.35.
+
+## Proximity (LTR-553ALS), 21 Nov 2026
+- Driven by register over the internal bus (part ID 0x92 at 0x86). Strongest
+  setting: PS_LED 100 mA, 15 pulses, 50 ms rate. Flat palm calibration:
+
+  | Distance | Count (median) |
+  |---|---|
+  | nothing | 26 |
+  | 30 cm | 27 |
+  | 20 cm | 42 |
+  | 15 cm | 82 |
+  | 10 cm | 185 |
+  | 7 cm | 291 |
+  | 5 cm | 700 |
+  | 3 cm and closer | 2047 (saturated) |
+
+  Useful range is therefore about 3 to 15 cm; 20 cm is barely above noise.
+- The data high byte occasionally reads 0xFF (spikes near 1800): rejected,
+  then median of 3.
+- Ambient light at gain 1x reads 1-2 counts indoors; at 96x a dim evening
+  room reads ~800. Bench sketch `firmware/bench-prox` has a guided on-screen
+  calibration (`g`).
+- VL53L0X on PORT.A answers at 0x29 through the Pololu driver on Arduino
+  `Wire` (SDA G2, SCL G1), which coexists with M5Unified's internal bus. The
+  unit tried appears damaged (missing cover, reads ~40 mm noise); parked.
