@@ -271,3 +271,10 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   channels are distinct (correlation 0.69 in a quiet room).
 - PowerShell `-replace` expands `$'` in the replacement to the text after the
   match; use `String.Replace` for code containing dollar signs.
+
+## RTC reads, 24 Nov 2026
+- The BM8563 on the internal I2C bus returns an occasional corrupt read
+  (about one a minute with the Settings page polling it), the same glitch
+  seen on the LTR-553. It showed as the clock display flashing back to its
+  unset values. `core/Clock` validates each read (ranges, and no jump of
+  more than a year) and keeps the last good value; all time readers use it.

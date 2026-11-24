@@ -11,10 +11,11 @@
 namespace {
 using Interview::Step;
 Step st = Step::Idle;
-uint32_t since = 0, countdownAt = 0;
+uint32_t since = 0, countdownAt = 0, announceAt = 0;
+bool counting = false;
 int lastMark = 30;
 bool homedAgain = false;
-constexpr int kCountdownS = 30;
+constexpr int kCountdownS = 12;
 constexpr int kSideYaw = 90;             // side on: one microphone toward each person
 
 void go(Step s) { st = s; since = millis(); LOGF("interview: %s", Interview::stepName()); }
@@ -27,7 +28,7 @@ void photo(int n) {
 }
 
 const char* markWord(int s) {
-  switch (s) { case 25: return "Twenty five."; case 20: return "Twenty."; case 15: return "Fifteen."; case 10: return "Ten."; default: return "Five."; }
+  return s == 10 ? "Ten." : "Five.";
 }
 }  // namespace
 
@@ -42,6 +43,7 @@ const char* Interview::stepName() {
 }
 int Interview::countdownRemaining() {
   if (st != Step::Countdown) return 0;
+  if (!counting) return kCountdownS;
   int left = kCountdownS - (int)((millis() - countdownAt) / 1000);
   return left < 0 ? 0 : left;
 }
@@ -73,14 +75,20 @@ void Interview::update(uint32_t now) {
     case Step::PhotoFirst:
       if (t >= 1200) {
         photo(0);
-        Speech::say("Interview will start in thirty seconds. Turn my body to face your guest.");
-        countdownAt = now; lastMark = kCountdownS;
+        Speech::say("Interview in twelve seconds. Turn me to face your guest.");
+        announceAt = now; counting = false; lastMark = kCountdownS;
         go(Step::Countdown);
       }
       break;
     case Step::Countdown: {
+      // The twelve seconds run from the end of the announcement, so the spoken
+      // counts line up (muted: the announcement is silent and the clock starts at once).
+      if (!counting) {
+        if ((now - announceAt >= 800 && !Speech::isSpeaking()) || now - announceAt >= 7000) { counting = true; countdownAt = now; }
+        break;
+      }
       int left = kCountdownS - (int)((now - countdownAt) / 1000);
-      for (int mark = 25; mark >= 5; mark -= 5)
+      for (int mark = 10; mark >= 5; mark -= 5)
         if (left <= mark && lastMark > mark) { lastMark = mark; Speech::say(markWord(mark)); LOGF("interview: %d seconds", mark); break; }
       if (left <= 0) { Speech::say("Interview commencing."); go(Step::Commencing); }
       break;

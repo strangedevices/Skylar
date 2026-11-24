@@ -2,6 +2,7 @@
 #include <M5Unified.h>
 #include "Recorder.h"
 #include "Listen.h"
+#include "Settings.h"
 
 namespace {
 constexpr int kRate = 16000;
@@ -25,6 +26,6 @@ void Sound::shutter() {
   if (Recorder::state() == Recorder::State::Recording || Listen::isListening()) return;
   if (!buf) build();
   M5.Speaker.begin();
-  M5.Speaker.setVolume(220);
+  M5.Speaker.setVolume(Settings::volume());
   M5.Speaker.playRaw(buf, kLen, kRate, false, 1, 1);      // channel 1, so it never queues behind speech
 }

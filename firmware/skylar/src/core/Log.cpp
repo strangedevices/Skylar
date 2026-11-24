@@ -1,4 +1,5 @@
 #include "Log.h"
+#include "Clock.h"
 #include <M5Unified.h>
 #include <SD.h>
 #include <stdarg.h>
@@ -15,7 +16,7 @@ uint32_t lastFlush = 0;
 bool dirty = false;
 
 void stamp(char* out, size_t n) {
-  auto dt = M5.Rtc.getDateTime();
+  auto dt = Clock::now();
   if (dt.date.year >= 2024)
     snprintf(out, n, "%02d:%02d:%02d", dt.time.hours, dt.time.minutes, dt.time.seconds);
   else
@@ -23,7 +24,7 @@ void stamp(char* out, size_t n) {
 }
 
 void dayFile(char* out, size_t n) {
-  auto dt = M5.Rtc.getDateTime();
+  auto dt = Clock::now();
   if (dt.date.year >= 2024)
     snprintf(out, n, "/skylar/log/%04d-%02d-%02d.txt", dt.date.year, dt.date.month, dt.date.date);
   else

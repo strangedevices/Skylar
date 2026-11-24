@@ -1,4 +1,5 @@
 #include "Recorder.h"
+#include "Clock.h"
 #include <M5Unified.h>
 #include <SD.h>
 #include "Log.h"
@@ -7,6 +8,7 @@
 #include "Archive.h"
 #include "Listen.h"
 #include "Sound.h"
+#include "Settings.h"
 
 namespace {
 bool recStereo = false;                          // interleaved L/R when true
@@ -98,7 +100,7 @@ float peakOf(const int16_t* b, size_t n) {
 }
 
 void makeSessionPath() {
-  auto dt = M5.Rtc.getDateTime();
+  auto dt = Clock::now();
   char day[16], tm[40];
   if (dt.date.year >= 2024) {
     snprintf(day, sizeof day, "%04d-%02d-%02d", dt.date.year, dt.date.month, dt.date.date);
@@ -179,7 +181,7 @@ bool Recorder::startRecording(bool stereo, bool keepSession) {
   Gimbal::setPowered(false);
   M5.Speaker.end();
   M5.Mic.end();
-  { auto mc = M5.Mic.config(); mc.sample_rate = kRate; mc.stereo = recStereo; mc.input_channel = recStereo ? m5::input_stereo : m5::input_only_right; mc.magnification = 4; M5.Mic.config(mc); }
+  { auto mc = M5.Mic.config(); mc.sample_rate = kRate; mc.stereo = recStereo; mc.input_channel = recStereo ? m5::input_stereo : m5::input_only_right; mc.magnification = Settings::micGain(); M5.Mic.config(mc); }
   if (!M5.Mic.begin()) { LOGF("recorder: mic begin failed"); wav.close(); M5.Speaker.begin(); return false; }
   startedAt = millis();
   st = State::Recording;
@@ -223,7 +225,7 @@ bool Recorder::play(const char* path) {
   if (!parseWav(playFile, playBytesLeft)) { LOGF("recorder: bad wav %s", path); playFile.close(); return false; }
   playGain = scanPeakGain(playFile, playBytesLeft);
   st = State::Playing; startedAt = millis(); playIdx = 0;
-  M5.Speaker.setVolume(playVolume);
+  M5.Speaker.setVolume(Settings::volume());
   LOGF("recorder: playing %s (%lu bytes, %d ch, %lu Hz, gain x%.1f)", path, (unsigned long)playBytesLeft, playChannels, (unsigned long)playRate, playGain);
   return true;
 }

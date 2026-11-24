@@ -1,10 +1,13 @@
 #include "Personality.h"
+#include "Clock.h"
 #include <M5StackChan.h>
 #include "Log.h"
 #include "Gimbal.h"
 #include "Proximity.h"
 #include "Config.h"
 #include "Speech.h"
+#include "Camera.h"
+#include <SD.h>
 #include "../screens/FaceScreen.h"
 
 namespace {
@@ -32,20 +35,23 @@ uint32_t rnd(uint32_t lo, uint32_t hi) { return lo + esp_random() % (hi - lo + 1
 // ---- Phrases. Short, because local synthesis takes about a second to start.
 // Speech itself refuses when muted, so nothing here needs to check.
 struct Lines { const char* const* v; int n; int last; };
-const char* const kNotice[] = {"Oh?", "Hello?", "Who is there?", "What is that?", "Oh, hello.", "Is someone there?"};
-const char* const kLook[] = {"Just looking around.", "Let me have a look.", "What is over here?", "Looking.", "Anything new?"};
-const char* const kNoCommand[] = {"Okay.", "Never mind.", "I am here if you need me.", "All right.", "Maybe later."};
-const char* const kDrowsy[] = {"Getting sleepy.", "I might rest a while.", "So quiet.", "Time for a nap."};
-const char* const kWake[] = {"I am awake.", "Oh! Hello.", "Back again.", "I was only resting."};
-const char* const kMuse[] = {"Still here.", "Quiet today.", "All good here.", "Just thinking.", "Nice and calm.", "I like it here."};
-const char* const kPowerOn[] = {"Thank you. Power.", "Charging. Lovely.", "Ah, power."};
-const char* const kPowerOff[] = {"On battery now.", "Unplugged.", "Running on my own."};
-const char* const kLowBat[] = {"My battery is getting low.", "I could use a charge."};
-const char* const kSleep[] = {"Good night.", "Sleep well.", "Night night.", "Going to sleep."};
-const char* const kLookOk[] = {"Okay.", "Having a look.", "Sure."};
-const char* const kMoved[] = {"Whoa.", "Hey!", "Careful.", "Where are we going?", "Oh! Moving."};
-const char* const kTurned[] = {"A new view.", "That is different.", "Now where am I looking?"};
-const char* const kBoot[] = {"Hello. I am Skylar.", "Skylar here. Hello.", "Hello. I am awake."};
+// Voice: Skylar is curious, a little cheeky and fond of company. Lines are
+// reactions a character would have, not status reports, so that the local
+// personality and a cloud speech agent later feel like the same creature.
+const char* const kNotice[] = {"Oh, hello you.", "Well, who is this?", "Ooh. Something is here.", "Hello? I see you.", "What have we here?", "Oh! Company."};
+const char* const kLook[] = {"Interesting.", "Hmm.", "Huh.", "Ooh, what is that?", "Well well.", "I wonder."};
+const char* const kNoCommand[] = {"Never mind then.", "Suit yourself.", "I am all ears, when you are ready.", "Cat got your tongue?", "Okay. Maybe later."};
+const char* const kDrowsy[] = {"I am getting sleepy.", "So quiet. My eyes are heavy.", "A little nap sounds nice."};
+const char* const kWake[] = {"Mmm. I am up.", "Oh! I was dreaming.", "Back again. Did I miss anything?", "I was only resting my eyes."};
+const char* const kMuse[] = {"I wonder what is for dinner.", "La la la.", "Nice and quiet.", "I like it here.", "Just thinking my thoughts.", "Anyone there?"};
+const char* const kPowerOn[] = {"Mmm, power. Thank you.", "Ah, that is the good stuff.", "Charging. Lovely."};
+const char* const kPowerOff[] = {"Okay, I am on my own now.", "Unplugged. Adventure time.", "Running on battery."};
+const char* const kLowBat[] = {"I am getting hungry. My battery is low.", "Feed me. I need a charge."};
+const char* const kSleep[] = {"Nighty night.", "Night night.", "Time for my nap.", "Going to sleep now."};
+const char* const kLookOk[] = {"Sure, let me see.", "Ooh, yes.", "Having a look."};
+const char* const kMoved[] = {"Whoa!", "Hey, careful with me!", "Wheee.", "Where are we going?", "Oh! We are moving."};
+const char* const kTurned[] = {"Ooh, a new view.", "Well, this is different.", "Now what am I looking at?"};
+const char* const kBoot[] = {"Hello! Skylar here.", "Hello. I am awake.", "Hi! I am Skylar."};
 #define LINES(a) Lines{a, (int)(sizeof(a) / sizeof(a[0])), -1}
 Lines lNotice = LINES(kNotice), lLook = LINES(kLook), lNoCommand = LINES(kNoCommand), lDrowsy = LINES(kDrowsy), lWake = LINES(kWake),
       lMuse = LINES(kMuse), lPowerOn = LINES(kPowerOn), lPowerOff = LINES(kPowerOff), lLowBat = LINES(kLowBat), lBoot = LINES(kBoot), lSleep = LINES(kSleep), lLookOk = LINES(kLookOk), lMoved = LINES(kMoved), lTurned = LINES(kTurned);
@@ -81,6 +87,8 @@ bool usbKnown = false, usbState = false; uint32_t usbChangedAt = 0; bool usbPend
 bool lowBatSaid = false;
 uint32_t noticedSince = 0, lastNoticeSay = 0, nextMuseAt = 0;
 bool servosOffForSleep = false, lookRequested = false;
+uint32_t lastLookPhoto = 0;
+constexpr uint32_t kLookPhotoEveryMs = 4 * 60000;   // at most one look-around photo every four minutes
 int bowStage = 0;
 constexpr uint32_t kSleepAfterDrowsyMs = 10 * 60000;
 
@@ -236,7 +244,8 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
   // Remark on something noticed, once it has stayed ~1.2 s without becoming full attention.
   if (Proximity::noticed()) {
     if (!noticedSince) noticedSince = now;
-    if (now - noticedSince >= 1200 && Proximity::level() < 0.999f && (lastNoticeSay == 0 || now - lastNoticeSay > 25000)) {
+    // Only on the Face screen: on other pages a hand near the screen is just someone using it.
+    if (onFace && now - noticedSince >= 1200 && Proximity::level() < 0.999f && (lastNoticeSay == 0 || now - lastNoticeSay > 25000)) {
       if (say(lNotice)) lastNoticeSay = now;
     }
   } else noticedSince = 0;
@@ -287,6 +296,16 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
         int idx = (Gimbal::yaw() + 135) / 30; if (idx < 0) idx = 0; if (idx > 8) idx = 8;
         sector[idx] = Proximity::raw(); sectorAt[idx] = now;
         LOGF("look: yaw %d pitch %d prox %d", Gimbal::yaw(), Gimbal::pitch(), Proximity::raw());
+        // Every so often keep a picture of what was seen, if nothing is close.
+        if (!Proximity::noticed() && (lastLookPhoto == 0 || now - lastLookPhoto >= kLookPhotoEveryMs)) {
+          lastLookPhoto = now;
+          SD.mkdir("/skylar/images");
+          char path[64]; auto dt = Clock::now();
+          if (dt.date.year >= 2024) snprintf(path, sizeof path, "/skylar/images/look_%04d%02d%02d_%02d%02d%02d.jpg", dt.date.year, dt.date.month, dt.date.date, dt.time.hours, dt.time.minutes, dt.time.seconds);
+          else snprintf(path, sizeof path, "/skylar/images/look_%lu.jpg", (unsigned long)now);
+          bool ok = Camera::saveJpeg(path);
+          LOGF("look: photo %s %s", path, ok ? "saved" : "FAILED");
+        }
         if (--glancesLeft > 0) { pickTarget(); phase = Phase::Moving; }
         else { goHome(); phase = Phase::Returning; }
         phaseSince = now;

@@ -73,9 +73,14 @@ const sr_cmd_t kCommands[] = {
   {CMD_OPEN_SETTINGS, "open the settings"},
   {CMD_HELP, "show me help"}, {CMD_HELP, "what can you do"}, {CMD_HELP, "explain yourself"}, {CMD_HELP, "help me please"},
   {CMD_INTERVIEW, "start an interview"}, {CMD_INTERVIEW, "open the interview"},
+  {CMD_HEAD_UP, "tilt your head up"}, {CMD_HEAD_UP, "look up a little"},
+  {CMD_HEAD_DOWN, "tilt your head down"}, {CMD_HEAD_DOWN, "look down a little"},
+  {CMD_HEAD_LEFT, "turn your head left"}, {CMD_HEAD_LEFT, "look to the left"},
+  {CMD_HEAD_RIGHT, "turn your head right"}, {CMD_HEAD_RIGHT, "look to the right"},
+  {CMD_OPEN_DANCE, "open the dance page"},
 };
 const char* kNames[CMD_COUNT] = {"record", "stop", "photo", "look at me", "look around", "time",
-                                 "sleep", "louder", "quieter", "face", "log", "hello", "dance", "mute", "unmute", "play", "show photo", "camera", "recorder", "archive", "settings", "help", "interview"};
+                                 "sleep", "louder", "quieter", "face", "log", "hello", "dance", "mute", "unmute", "play", "show photo", "camera", "recorder", "archive", "settings", "help", "interview", "head up", "head down", "head left", "head right", "dance page"};
 
 void captureTask(void*) {
   int fill = 0;
@@ -196,7 +201,7 @@ void Listen::begin() {
   // The reported probability shrinks with the size of the command set (0.57 with 9
   // phrases, 0.09 with 19 for the same audio), so the threshold is low. Listening
   // only happens in an attention window, which limits the cost of a false hit.
-  if (srReady) sky_sr_set_threshold(0.02f);   // 45 phrases: scores are lower still
+  if (srReady) sky_sr_set_threshold(0.015f);  // 54 phrases: scores are lower still
   LOGF("listen: sr %s in %lu ms, psram %u KB, heap %u KB", srReady ? "ready" : "FAILED", millis() - t0,
        (unsigned)((ps - ESP.getFreePsram()) / 1024), (unsigned)((in - ESP.getFreeHeap()) / 1024));
 }

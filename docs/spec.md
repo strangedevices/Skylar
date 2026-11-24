@@ -214,6 +214,29 @@ Idle --(5 min quiet, on battery)--> Drowsy        sleepy face, dim screen; activ
   speak now", "talk to me again"), "play the recording", "show the last
   photo", "open the camera / recorder / archive / settings / interview",
   "start an interview". 45 phrases; detection threshold 0.02.
+- **Field-test changes (24 Nov).**
+  - Proximity remarks ("Oh, hello you.") only happen on the Face screen; on
+    other pages a hand near the screen is someone using it. Approach
+    attention was already Face-only; stopping a recording by approach stays.
+  - **Settings page**: volume slider (speech, playback, tones, clicks), a
+    microphone gain slider for recordings (x1 to x8), a clock setter (tap a
+    field, then + or -; writes the RTC) and battery level with charging
+    state, voltage and current. Volume, gain and dance settings persist in
+    flash. Network and API keys get their own page (the "Network" stub).
+  - **Look-around photos**: at most one every four minutes, taken at a
+    glance when nothing is close, saved as `/skylar/images/look_*.jpg`.
+  - **Voice with character**: all remarks and replies rewritten as reactions
+    ("Interesting.", "Hmm.", "Well well." while looking; "Nighty night."
+    going to sleep), so the local personality and a later cloud speech agent
+    feel like the same creature.
+  - **Dance page**: start and stop by touch, speed slow/normal/fast, voice
+    on or off. Starting from the page switches to the Face.
+  - **Interview**: countdown is 12 seconds from the end of the announcement,
+    with spoken counts at 10 and 5.
+  - **Head by voice**: "tilt your head up/down", "look up/down a little"
+    (8 degrees, and it becomes the resting pitch), "turn your head
+    left/right", "look to the left/right" (15 degrees, Skylar's own left
+    and right). 54 phrases; detection threshold 0.015.
 - Still to design together: richer low-battery behaviour.
 
 Voice commands (MultiNet7 English, custom phrase list) in Listening: start

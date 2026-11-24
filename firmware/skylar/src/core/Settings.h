@@ -1,0 +1,17 @@
+// Settings: the handful of user preferences kept in flash (NVS), changed from
+// the Settings and Dance pages or by voice.
+#pragma once
+#include <Arduino.h>
+
+namespace Settings {
+void begin();
+void update(uint32_t nowMs);       // writes changes to flash a few seconds after the last one
+int volume();                      // 0..255, used for speech, playback, tones and clicks
+void setVolume(int v);
+int micGain();                     // 1..8 recording gain (M5Unified magnification; 16 corrupts)
+void setMicGain(int g);
+int danceSpeed();                  // 0 slow, 1 normal, 2 fast
+void setDanceSpeed(int s);
+bool danceShouts();
+void setDanceShouts(bool on);
+}

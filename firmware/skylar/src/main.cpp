@@ -1,7 +1,10 @@
 // Skylar firmware entry point. See docs/spec.md.
 #include <M5StackChan.h>
+#include "core/Clock.h"
 #include <SD.h>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
 #include "core/Log.h"
 #include "core/Config.h"
 #include "core/Gimbal.h"
@@ -15,6 +18,9 @@
 #include "screens/ArchiveScreen.h"
 #include "screens/HelpScreen.h"
 #include "screens/InterviewScreen.h"
+#include "screens/SettingsScreen.h"
+#include "screens/DanceScreen.h"
+#include "core/Settings.h"
 #include "core/Interview.h"
 #include "core/MoveSense.h"
 #include "core/Recorder.h"
@@ -33,8 +39,9 @@ static LogScreen logScreen;
 static RecorderScreen recorderScreen;
 static CameraScreen cameraScreen;
 static ArchiveScreen archiveScreen;
-static StubScreen transcribeScreen("Transcribe", "online only, soon");
-static StubScreen settingsScreen("Settings", "wifi, volume, soon");
+static StubScreen transcribeScreen("Network", "wifi, API keys, transcribe: soon");
+static SettingsScreen settingsScreen;
+static DanceScreen danceScreen;
 static HelpScreen helpScreen;
 static InterviewScreen interviewScreen;
 static bool sdOk = false;
@@ -46,10 +53,12 @@ static void openListening() {
   if (Listen::start()) { listenUntil = millis() + 10000; faceScreen.setExpression(Expression::Curious, 8000); }
 }
 
+static void sayAny(std::initializer_list<const char*> opts);
+
 static void speakTime() {
-  auto dt = M5.Rtc.getDateTime();
+  auto dt = Clock::now();
   char s[64];
-  if (dt.date.year < 2024) strcpy(s, "I do not know the time yet. I have not been online.");
+  if (dt.date.year < 2024) strcpy(s, "I do not know the time yet. Set my clock on the settings page.");
   else {
     int h = dt.time.hours % 12; if (h == 0) h = 12;
     snprintf(s, sizeof s, "It is %d %02d %s.", h, dt.time.minutes, dt.time.hours < 12 ? "A M" : "P M");
@@ -67,7 +76,7 @@ static void raiseAttention(const char* source) {
   if (Recorder::state() == Recorder::State::Recording) {
     if (Recorder::elapsedMs() < 2000) { LOGF("attention (%s) ignored: recording just started", source); return; }
     LOGF("attention (%s) stopped the recording", source);
-    Recorder::stopRecording(); Personality::noteActivity(); Speech::say("Stopped.");
+    Recorder::stopRecording(); Personality::noteActivity(); sayAny({"All done.", "Got all that.", "Okay, stopped."});
     return;
   }
   Personality::noteActivity();
@@ -83,34 +92,45 @@ static void raiseAttention(const char* source) {
   faceScreen.attention(); shell.goTo(0); openListening();
 }
 
+// Pick one of a few lines so replies do not sound canned.
+static void sayAny(std::initializer_list<const char*> opts) {
+  auto it = opts.begin(); std::advance(it, esp_random() % opts.size());
+  Speech::say(*it);
+}
+
 static void handleCommand(int cmd) {
   LOGF("command: %s (phrase %d)", Listen::cmdName(cmd), Listen::lastPhraseId());
   faceScreen.setExpression(Expression::Happy, 1200);
   switch (cmd) {
     case Listen::CMD_RECORD: shell.goToScreen(&recorderScreen); Recorder::startRecording(); break;   // no spoken reply: the mic takes the audio path at once
     case Listen::CMD_STOP: Speech::stop(); break;
-    case Listen::CMD_PHOTO: Recorder::grabNow(); Speech::say("Got it."); break;
+    case Listen::CMD_PHOTO: Recorder::grabNow(); sayAny({"Got it!", "Click. Lovely.", "Ooh, nice one.", "That is a keeper."}); break;
     case Listen::CMD_LOOK_AT_ME: Gimbal::home(); faceScreen.lookAt(0, 0); break;
     case Listen::CMD_LOOK_AROUND: shell.goTo(0); Personality::requestLook(); break;
     case Listen::CMD_TIME: speakTime(); break;
     case Listen::CMD_SLEEP: shell.goTo(0); Personality::sleep(); break;
-    case Listen::CMD_LOUDER: Speech::setVolume(std::min(255, Speech::volumeNow() + 45)); Speech::say("Louder."); break;
-    case Listen::CMD_QUIETER: Speech::setVolume(std::max(120, Speech::volumeNow() - 45)); Speech::say("Quieter."); break;
+    case Listen::CMD_LOUDER: Settings::setVolume(Settings::volume() + 40); sayAny({"Is this better?", "Louder it is.", "Can you hear me now?"}); break;
+    case Listen::CMD_QUIETER: Settings::setVolume(std::max(90, Settings::volume() - 40)); sayAny({"Okay, softer.", "Inside voice.", "Shh. Like this?"}); break;
     case Listen::CMD_FACE: shell.goTo(0); break;
     case Listen::CMD_LOG: shell.goToScreen(&logScreen); break;
     case Listen::CMD_DANCE: shell.goTo(0); Dance::start(); break;
     case Listen::CMD_MUTE: faceScreen.setMuted(true); break;
-    case Listen::CMD_UNMUTE: faceScreen.setMuted(false); Speech::setMuted(false); Speech::say("I can talk again."); break;
-    case Listen::CMD_PLAY: shell.goToScreen(&recorderScreen); if (!Recorder::playLast()) Speech::say("There is nothing to play."); break;
+    case Listen::CMD_UNMUTE: faceScreen.setMuted(false); Speech::setMuted(false); sayAny({"Phew. I can talk again.", "Oh good, I missed talking.", "I am back."}); break;
+    case Listen::CMD_PLAY: shell.goToScreen(&recorderScreen); if (!Recorder::playLast()) sayAny({"I have nothing to play yet.", "Nothing recorded yet."}); break;
     case Listen::CMD_SHOW_PHOTO: archiveScreen.showNewestImage(); shell.goToScreen(&archiveScreen); archiveScreen.showNewestImage(); break;
     case Listen::CMD_OPEN_CAMERA: shell.goToScreen(&cameraScreen); break;
     case Listen::CMD_OPEN_RECORDER: shell.goToScreen(&recorderScreen); break;
     case Listen::CMD_OPEN_ARCHIVE: shell.goToScreen(&archiveScreen); break;
     case Listen::CMD_OPEN_SETTINGS: shell.goToScreen(&settingsScreen); break;
-    case Listen::CMD_HELP: shell.goToScreen(&helpScreen); break;
+    case Listen::CMD_HELP: shell.goToScreen(&helpScreen); sayAny({"Here is what I can do.", "Have a read of this."}); break;
+    case Listen::CMD_HEAD_UP: Gimbal::nudgePitch(+8); break;
+    case Listen::CMD_HEAD_DOWN: Gimbal::nudgePitch(-8); break;
+    case Listen::CMD_HEAD_LEFT: Gimbal::turnYawBy(+15); break;      // Skylar's own left
+    case Listen::CMD_HEAD_RIGHT: Gimbal::turnYawBy(-15); break;
+    case Listen::CMD_OPEN_DANCE: shell.goToScreen(&danceScreen); break;
     case Listen::CMD_INTERVIEW: shell.goToScreen(&interviewScreen); if (!Interview::start()) LOGF("interview: cannot start now"); break;
     case Listen::CMD_HELLO: {
-      static const char* kHello[] = {"Hello.", "Hi there.", "Hey.", "Hello again.", "Hi.", "Good to see you.", "Hello there.", "Hey, hello."};
+      static const char* kHello[] = {"Hello you.", "Hi there!", "Hey, hey.", "Oh, hello again.", "Hi! Good to see you.", "Well hello.", "Hello there, friend.", "Hey! What are we doing?"};
       static int last = -1; int pick;
       do { pick = esp_random() % 8; } while (pick == last);
       last = pick; Speech::say(kHello[pick]); break;
@@ -165,7 +185,7 @@ void setup() {
     else LOGF("config: %s (defaults)", config.error.c_str());
   }
   d.setBrightness(config.brightness);
-  M5.Speaker.setVolume(config.volume);
+  Settings::begin();                    // volume, mic gain and dance settings from flash
   Gimbal::begin(config.pitchHome);
   Recorder::begin();
   LOGF("mic: magnification %d, spk rate %lu", (int)M5.Mic.config().magnification, (unsigned long)M5.Speaker.config().sample_rate);
@@ -182,6 +202,7 @@ void setup() {
   shell.addScreen(&faceScreen);
   shell.addScreen(&recorderScreen);
   shell.addScreen(&interviewScreen);
+  shell.addScreen(&danceScreen);
   shell.addScreen(&cameraScreen);
   shell.addScreen(&archiveScreen);
   shell.addScreen(&transcribeScreen);
@@ -232,6 +253,8 @@ void loop() {
   Leds::update(now);
   Dance::update(now);
   Interview::update(now);
+  Settings::update(now);
+  if (danceScreen.takeStart()) { shell.goTo(0); Dance::start(); }
   { auto ps = Personality::state();
     Gimbal::update(now, (ps == Personality::State::Idle || ps == Personality::State::Attentive) && !Dance::active() && !Interview::active()); }
   // Being moved or turned by someone.
@@ -356,7 +379,7 @@ void loop() {
     else if (ch == 'S') Speech::say("I can record what I hear, take pictures, and remember where things are. Touch the top of my head when you want my attention.");
     else if (ch == '>') archiveScreen.step(+1);
     else if (ch == '<') archiveScreen.step(-1);
-    else if (ch == 'q') Log::printStats();
+    else if (ch == 'q') { Log::printStats(); auto ck = Clock::now(); LOGF("clock: %04d-%02d-%02d %02d:%02d:%02d, set %d, %lu corrupt reads rejected", ck.date.year, ck.date.month, ck.date.date, ck.time.hours, ck.time.minutes, ck.time.seconds, (int)Clock::isSet(), (unsigned long)Clock::rejected()); }
     else if (ch == 'x') { static bool tr = false; tr = !tr; TopSensor::setTrace(tr); LOGF("zone trace %d", (int)tr); }
     else if (ch == 'H') { static bool hb = false; hb = !hb; faceScreen.holdHalfBlink(hb); LOGF("half blink hold %d", (int)hb); }
     else if (ch == 'u') Gimbal::nudgePitch(+10);

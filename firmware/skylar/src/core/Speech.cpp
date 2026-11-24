@@ -4,6 +4,7 @@
 #include "Log.h"
 #include "Recorder.h"
 #include "Listen.h"
+#include "Settings.h"
 
 namespace {
 constexpr int kRate = 16000;
@@ -67,10 +68,10 @@ void Speech::stop() {
   playing = false; lvl = 0;
 }
 
-void Speech::setVolume(int v) { volume = v; }
+void Speech::setVolume(int v) { Settings::setVolume(v); }
 void Speech::setMuted(bool m) { if (m && !muted) { muted = true; stop(); LOGF("speech: muted"); } else if (!m && muted) { muted = false; LOGF("speech: unmuted"); } }
 bool Speech::isMuted() { return muted; }
-int Speech::volumeNow() { return volume; }
+int Speech::volumeNow() { return Settings::volume(); }
 bool Speech::isSpeaking() { return playing || available() > 0 || !utteranceDone; }
 float Speech::level() { return lvl; }
 uint32_t Speech::lastFirstAudioMs() { return firstAudioMs; }
@@ -82,7 +83,7 @@ void Speech::update(uint32_t now) {
       if (Recorder::state() == Recorder::State::Recording) return;   // mic owns the path
       Listen::stop();
       M5.Speaker.begin();
-      M5.Speaker.setVolume(volume);
+      M5.Speaker.setVolume(Settings::volume());
       playing = true;
     } else return;
   }

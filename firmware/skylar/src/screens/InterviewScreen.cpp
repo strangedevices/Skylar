@@ -47,7 +47,7 @@ void InterviewScreen::draw(LGFX_Sprite& p, uint32_t now) {
     if (rec) p.fillRect(11, y + 12, w, 12, w > 180 ? TFT_RED : (w > 120 ? TFT_YELLOW : TFT_GREEN));
   }
   p.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  p.drawString("Photo of you, 30 s to turn me to", 8, 196);
+  p.drawString("Photo of you, 12 s to turn me to", 8, 196);
   p.drawString("your guest, photo, then stereo. Tap", 8, 208);
   p.drawString("my head or come close to stop.", 8, 220);
 }

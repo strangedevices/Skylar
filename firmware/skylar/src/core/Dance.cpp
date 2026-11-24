@@ -3,6 +3,7 @@
 #include "Leds.h"
 #include "Speech.h"
 #include "Log.h"
+#include "Settings.h"
 #include "../screens/FaceScreen.h"
 
 namespace {
@@ -12,7 +13,7 @@ uint32_t startedAt = 0, lastBeat = 0, lastShout = 0;
 int beat = 0, pattern = 0, lastSay = -1;
 constexpr uint32_t kMinMs = 5000;        // attention is ignored before this
 constexpr uint32_t kMaxMs = 60000;       // safety cap: servos and battery
-constexpr uint32_t kBeatMs = 430;
+uint32_t beatMs() { static const uint32_t b[] = {580, 430, 320}; return b[Settings::danceSpeed()]; }   // slow, normal, fast
 
 const char* kShouts[] = {"Yeah!", "Dance!", "Let's go!", "Woo!", "Oh yeah!", "Come on!", "Uh huh!"};
 const uint8_t kColours[][3] = {{120, 0, 90}, {0, 110, 120}, {120, 90, 0}, {0, 120, 30}, {110, 20, 0}, {40, 40, 130}};
@@ -47,7 +48,7 @@ void Dance::start() {
   if (on) return;
   on = true; startedAt = lastBeat = millis(); lastShout = startedAt; beat = 0; pattern = esp_random() % 6;
   LOGF("dance: start");
-  Speech::say("Let's go!");
+  if (Settings::danceShouts()) Speech::say("Let's go!");
 }
 
 void Dance::stop() {
@@ -69,15 +70,15 @@ bool Dance::requestStop() {
 void Dance::update(uint32_t now) {
   if (!on) return;
   if (now - startedAt >= kMaxMs) { LOGF("dance: time limit"); stop(); return; }
-  if (now - lastBeat < kBeatMs) return;
+  if (now - lastBeat < beatMs()) return;
   lastBeat = now; ++beat;
   if (beat % 8 == 0) { int p; do { p = esp_random() % 6; } while (p == pattern); pattern = p; }
   move();
   const uint8_t* c = kColours[beat % 6];
   Leds::flash(c[0], c[1], c[2], 260);
   if (face) {
-    face->setExpression(kFaces[beat % 4], kBeatMs + 100);
+    face->setExpression(kFaces[beat % 4], beatMs() + 100);
     face->lookAt(((int)(esp_random() % 200) - 100) / 100.0f, ((int)(esp_random() % 120) - 60) / 100.0f);
   }
-  if (now - lastShout >= 3200 && !Speech::isSpeaking()) { lastShout = now; shout(); }
+  if (Settings::danceShouts() && now - lastShout >= 3200 && !Speech::isSpeaking()) { lastShout = now; shout(); }
 }
