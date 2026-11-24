@@ -278,3 +278,50 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   seen on the LTR-553. It showed as the clock display flashing back to its
   unset values. `core/Clock` validates each read (ranges, and no jump of
   more than a year) and keeps the last good value; all time readers use it.
+
+## Clean-up findings, 24 Nov 2026
+- With the head tipped right back (the interview pose) the top sensor gives
+  a steady stream of weak phantom touches, mostly intensity 1 and about one
+  a second, occasionally intensity 2 lasting ~100-150 ms, even with the
+  servos unpowered. Intensity 2 counts as a tap elsewhere, so during an
+  interview recording only an intensity-3 (firm) tap stops it.
+- The UI loop runs at priority 4, below the recogniser tasks, during a
+  listening window. Closing a window from that priority with a backlog in
+  the ring starved the loop for about five seconds (seen when record was
+  pressed mid-window). `Listen::closeMic()` now takes priority 6 back first.
+
+## Serial console
+115200 baud on the native USB port. Open it with DTR and RTS off. Single
+keys, or `KEY:argument` ended by a newline. `?` prints this list.
+
+| Key | Action |
+|---|---|
+| `r` | dump the on-device activity log |
+| `q` | status: state, clock, battery, proximity, gimbal, settings, log timings |
+| `a` | raise attention |
+| `K` | open a listening window |
+| `H:<id>` | inject a voice command by id (order of `Listen::Cmd`) |
+| `n` `p` | next / previous screen |
+| `j` | look around now (from Idle) |
+| `!` | dance |
+| `f` | loop profiler report every 5 s, on/off |
+| `t` | recogniser trace (feed and detect rates, decodes), on/off |
+| `x` | top-sensor zone trace, on/off |
+| `Z` | save every listening window to `/skylar/listen/win-NNN.wav`, on/off |
+| `R:<path>` | feed that WAV to the recogniser instead of the microphone; `R:` alone restores the microphone |
+| `C:<id>:<phrase>` `C:clear` `C:apply` `C:defaults` | edit the phrase list at runtime; phonemes are printed |
+| `T:<x>` | MultiNet detection threshold |
+| `A:<n>` `N:<n>` | proximity attention / notice thresholds, counts above baseline |
+| `X:<path>` | dump a file from the card as base64 |
+| `D` | list the `/skylar` tree |
+
+Tuning method that worked: switch on `Z`, speak the phrases, then replay the
+captured windows with `R:` against edited phrase lists (`C:`) and thresholds
+(`T:`), with `t` on to see what the model decoded.
+- Field log, 24 Nov: phantom top-sensor touches also reach intensity 2-3 as
+  the head is driven back from the interview pose, and registered as a hold
+  and a swipe that moved the resting pitch. Senses stay suspended until the
+  head is home; a hold needs intensity 3; a long weak press is ignored.
+- Pressing an on-screen button shakes the robot enough to count as "moved",
+  which woke Skylar the instant the sleep button put it to sleep. Wake
+  triggers are ignored for four seconds after falling asleep.

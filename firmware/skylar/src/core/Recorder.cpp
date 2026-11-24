@@ -48,11 +48,6 @@ void captureTask(void*) {
 File wav;
 uint32_t startedAt = 0, bytesWritten = 0;
 float lvl = 0;
-int playVolume = 200;
-// Diagnostic: capture into PSRAM only and write the file at stop (isolates SD write noise).
-bool ramOnly = false;
-int16_t* ramBuf = nullptr; uint32_t ramSamples = 0;
-constexpr uint32_t kRamMax = 16000 * 60;         // 60 s
 char session[64] = {0};
 char lastPath[96] = {0};
 int grabEvery = 0, grabs = 0;
@@ -156,8 +151,6 @@ uint32_t Recorder::elapsedMs() { return st == State::Idle ? 0 : millis() - start
 const char* Recorder::sessionPath() { return session; }
 const char* Recorder::lastWav() { return lastPath; }
 int Recorder::grabInterval() { return grabEvery; }
-void Recorder::setPlayVolume(int v) { playVolume = v; }
-void Recorder::setRamOnly(bool on) { ramOnly = on; LOGF("recorder: ram-only capture %d", (int)on); }
 void Recorder::setGrabInterval(int s) { grabEvery = s; LOGF("recorder: grab every %d s", s); }
 int Recorder::grabCount() { return grabs; }
 
@@ -185,8 +178,7 @@ bool Recorder::startRecording(bool stereo, bool keepSession) {
   if (!M5.Mic.begin()) { LOGF("recorder: mic begin failed"); wav.close(); M5.Speaker.begin(); return false; }
   startedAt = millis();
   st = State::Recording;
-  capHead = capTail = 0; capDropped = 0; capRun = true; ramSamples = 0;
-  if (ramOnly && !ramBuf) ramBuf = (int16_t*)heap_caps_malloc(kRamMax * 2, MALLOC_CAP_SPIRAM);
+  capHead = capTail = 0; capDropped = 0; capRun = true;
   xTaskCreatePinnedToCore(captureTask, "mic-cap", 4096, nullptr, 10, &capTask, 0);
   LOGF("recorder: recording %s", p);
   return true;
@@ -197,7 +189,6 @@ void Recorder::stopRecording() {
   capRun = false;
   while (capTask) delay(2);
   Recorder::update(millis());                      // drain what is left in the ring
-  if (ramOnly) { wav.write((uint8_t*)ramBuf, ramSamples * 2); }
   writeWavHeader(wav, bytesWritten);
   wav.close();
   M5.Mic.end();
@@ -256,8 +247,7 @@ void Recorder::update(uint32_t now) {
     // Drain finished chunks from the ring to the SD card (main thread owns the SPI bus).
     while (capTail != capHead) {
       int16_t* done = chunks[capTail];
-      if (ramOnly) { if (ramSamples + kChunk <= kRamMax) { memcpy(ramBuf + ramSamples, done, kChunk * 2); ramSamples += kChunk; } }
-      else wav.write((uint8_t*)done, kChunk * 2);
+      wav.write((uint8_t*)done, kChunk * 2);
       bytesWritten += kChunk * 2;
       lvl = lvl * 0.7f + peakOf(done, kChunk) * 0.3f;
       if (recStereo) { int pl = 0, pr = 0; for (size_t i = 0; i + 1 < kChunk; i += 2) { int a = abs(done[i]), b = abs(done[i + 1]); if (a > pl) pl = a; if (b > pr) pr = b; } lvlL = lvlL * 0.7f + (pl / 32768.0f) * 0.3f; lvlR = lvlR * 0.7f + (pr / 32768.0f) * 0.3f; }

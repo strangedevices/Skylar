@@ -172,7 +172,7 @@ void Shell::update(uint32_t nowMs) {
       }
   }
   if (_columnsDirty) drawColumns();
-  if (!_frames || nowMs - _lastFrame < _frameMs) return;
+  if (nowMs - _lastFrame < _frameMs) return;
   _lastFrame = nowMs;
   Screen* s = current();
   if (!s) return;

@@ -23,8 +23,9 @@ class FaceScreen : public Screen {
   bool muted() const { return _muted; }
   void toggleMute() { _muted = !_muted; }
   void setMuted(bool m) { _muted = m; }
+  bool takeSleepRequest() { bool t = _sleepReq; _sleepReq = false; return t; }   // sleep button
+  bool takeSnapRequest() { bool t = _snapReq; _snapReq = false; return t; }      // snap button
   bool takeCentreTap() { bool t = _centreTap; _centreTap = false; return t; }   // main turns this into attention
-  void holdHalfBlink(bool on) { _holdHalfBlink = on; }   // debug: freeze eyes half closed
 
  private:
   float _lookX = 0, _lookY = 0, _curX = 0, _curY = 0;
@@ -34,8 +35,7 @@ class FaceScreen : public Screen {
   uint32_t _nextBlink = 0, _blinkStart = 0;
   bool _muted = false;
   uint32_t _lastWander = 0;
-  bool _holdHalfBlink = false;
   float _interest = 0;
-  bool _centreTap = false;
+  bool _centreTap = false, _sleepReq = false, _snapReq = false;
   int _listenState = 0; float _listenLevel = 0;
 };

@@ -11,7 +11,7 @@ enum class Step { Idle, PhotoFirst, Countdown, Commencing, Posing, Recording, Ho
 bool start();
 void stop();                 // ends the recording, or cancels the set-up
 bool active();
-bool sensesSuspended();      // true from start until the recording begins: ignore touch, proximity and movement
+bool sensesSuspended();      // true except while recording: ignore touch, proximity and movement
 Step step();
 const char* stepName();
 int countdownRemaining();    // seconds left in the countdown, 0 otherwise

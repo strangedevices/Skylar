@@ -4,3 +4,6 @@
 secrets/
 *.env
 !*.env.example
+# never commit captures from the device: it photographs and records a real room
+*.wav
+*.jpg

@@ -22,14 +22,10 @@ Event poll(int& cmd);                // drain one event per call, from the main 
 const char* cmdName(int cmd);
 int lastPhraseId();                  // which phrase variant matched the last command
 float level();                       // mic input level 0..1 while listening
-void setDebugWav(bool on);           // write each window's audio to /skylar/listen-debug.wav
-void setMicGain(int g);              // M5Unified magnification while listening (default 4; 16 corrupts)
-void setFillGain(int g);
+void setDebugWav(bool on);           // debug: write each window's audio to /skylar/listen/win-NNN.wav
 void clearScratch();                 // runtime command editing (debug): build a list, then apply
 void addScratch(int id, const char* phrase);
 void applyCommands(bool defaults);   // true = restore the built-in list
-void setNoPause(bool on);            // keep the SR feed running between windows (default on)
-void setExperiment(bool clean, bool noise);   // debug toggles: MultiNet reset per window, noise padding in replay             // extra gain into the recogniser, default 2
 void update(uint32_t nowMs);         // timing for the cue
 bool cueDue();                       // true once per window, ~0.9 s after open: show the "speak now" cue
 void setReplay(const char* path, int silenceMs);   // debug: feed a WAV from the card instead of the mic ("" = mic)

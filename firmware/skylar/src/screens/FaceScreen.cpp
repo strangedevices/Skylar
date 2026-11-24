@@ -38,9 +38,9 @@ ButtonSpec FaceScreen::button(Side side, int idx) const {
 
 void FaceScreen::onButton(Side side, int idx) {
   if (side == Side::Left && idx == 1) { _muted = !_muted; LOGF("face: %s", _muted ? "muted" : "unmuted"); }
-  else if (side == Side::Left && idx == 2) { setExpression(Expression::Sleepy, 3000); LOGF("face: sleep (stub)"); }
-  else if (side == Side::Right && idx == 1) { setExpression(Expression::Thinking, 2000); LOGF("face: talk (stub)"); }
-  else if (side == Side::Right && idx == 2) { setExpression(Expression::Happy, 1500); LOGF("face: snap (stub)"); }
+  else if (side == Side::Left && idx == 2) _sleepReq = true;
+  else if (side == Side::Right && idx == 1) { setExpression(Expression::Thinking, 2000); LOGF("face: talk needs the online tier"); }
+  else if (side == Side::Right && idx == 2) { setExpression(Expression::Happy, 1500); _snapReq = true; }
 }
 
 void FaceScreen::onPanelRelease(int16_t x, int16_t y, bool wasClick) {
@@ -89,7 +89,6 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
     float s = 1.0f - fabsf(t * 2.0f - 1.0f);                 // 0..1..0 triangle
     blink = 1.0f - s * s * (3.0f - 2.0f * s);               // smoothstep ease
   }
-  if (_holdHalfBlink) blink = 0.5f;
   if (_expr == Expression::Sleepy) blink = fminf(blink, 0.25f);
   if (_expr == Expression::Asleep) blink = 0.05f;                 // eyes closed
 

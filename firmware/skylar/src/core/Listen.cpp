@@ -34,15 +34,15 @@ QueueHandle_t events = nullptr;
 bool srReady = false;
 int lastPhrase = -1;
 float lvl = 0;
-bool debugWav = true;                             // on while tuning: every window to /skylar/listen/win-NNN.wav
+bool debugWav = false;                            // serial Z: write every window to /skylar/listen/win-NNN.wav
 uint32_t openedAt = 0; bool cued = false; bool cueFlag = false;
 File dbg; uint32_t dbgBytes = 0; int dbgIndex = 0; char dbgName[48] = {0};
 int micGain = 4;                                  // M5Unified magnification: 16 overflows into full-scale garbage, 4 is clean
 int fillGain = 2;
 char replayPath[64] = {0};                       // when set, start() feeds this WAV instead of the mic
 int replaySilenceMs = 1000;
-bool padNoise = true;
-bool noPause = false;                             // pause the SR feed between windows: a synthetic idle feed poisons the noise model; windows after the first work now that MultiNet is reset                                 // extra gain applied in fill() with 32-bit maths and clipping
+constexpr bool padNoise = true;                   // replay padding is room-level noise, never digital silence
+constexpr bool noPause = false;                            // pause the SR feed between windows: a synthetic idle feed poisons the noise model; windows after the first work now that MultiNet is reset                                 // extra gain applied in fill() with 32-bit maths and clipping
 
 struct Ev { Event ev; int cmd; int phrase; };
 
@@ -287,9 +287,6 @@ void Listen::stop() {
 
 bool Listen::isListening() { return listening; }
 void Listen::setDebugWav(bool on) { debugWav = on; LOGF("listen: debug wav %d", (int)on); }
-void Listen::setMicGain(int g) { micGain = g; LOGF("listen: mic gain %d", g); }
-void Listen::setExperiment(bool clean, bool noise) { sky_sr_set_clean_enabled(clean); padNoise = noise; LOGF("listen: experiment clean %d noise %d", (int)clean, (int)noise); }
-void Listen::setNoPause(bool on) { noPause = on; if (on) sky_sr_resume(); else sky_sr_pause(); LOGF("listen: no-pause mode %d", (int)on); }
 // Runtime command editing: a scratch list built over serial, applied with applyCommands().
 static std::vector<sr_cmd_t> scratch;
 void Listen::clearScratch() { scratch.clear(); LOGF("listen: scratch cleared"); }
@@ -299,7 +296,6 @@ void Listen::applyCommands(bool defaults) {
   if (defaults) { sky_sr_set_commands(kCommands, sizeof(kCommands) / sizeof(kCommands[0])); LOGF("listen: default commands restored"); }
   else { sky_sr_set_commands(scratch.data(), scratch.size()); LOGF("listen: %d scratch commands applied", (int)scratch.size()); }
 }
-void Listen::setFillGain(int g) { fillGain = g; LOGF("listen: fill gain x%d", g); }
 float Listen::level() { return lvl; }
 int Listen::lastPhraseId() { return lastPhrase; }
 const char* Listen::cmdName(int cmd) { return cmd >= 0 && cmd < CMD_COUNT ? kNames[cmd] : "?"; }

@@ -99,6 +99,7 @@ typedef struct {
 
 static srmodel_list_t *models = NULL;
 static sr_data_t *g_sr_data = NULL;
+static volatile bool sky_trace = false;             // SKYLAR: per-second timing and decode trace, serial 't'
 static volatile bool sky_mn_need_clean = false;   // SKYLAR
 void sky_sr_note(const char *fmt, ...);            // SKYLAR: provided by Listen.cpp, goes to the device log
 /* SKYLAR: front-end tuning applied before the AFE is created. Runtime-settable so
@@ -114,10 +115,9 @@ static void sky_afe_tune(afe_config_t *c) {
   if (sky_vad_mode >= 0) c->vad_mode = (vad_mode_t)sky_vad_mode;
   log_printf("sr: afe ns %d agc %d vad_mode %d linear_gain %.1f afe task core %d prio %d mode %d\n", (int)c->ns_init, (int)c->agc_init, (int)c->vad_mode, c->afe_linear_gain, c->afe_perferred_core, c->afe_perferred_priority, (int)c->afe_mode);
 }
-static bool sky_clean_enabled = true;               // SKYLAR: runtime toggle for experiments
-void sky_sr_set_clean_enabled(bool on) { sky_clean_enabled = on; }
+void sky_sr_set_trace(bool on) { sky_trace = on; }
 esp_err_t sky_sr_set_threshold(float t) { if (!g_sr_data || !g_sr_data->multinet) return ESP_ERR_INVALID_STATE; g_sr_data->multinet->set_det_threshold(g_sr_data->model_data, t); log_printf("sr: threshold %.2f\n", t); return ESP_OK; }   /* SKYLAR */
-void sky_sr_log_results(void) { if (!g_sr_data || !g_sr_data->multinet) return; esp_mn_results_t *r = g_sr_data->multinet->get_results(g_sr_data->model_data); if (r) sky_sr_note("sr: at close heard \"%s\" raw \"%s\" prob %.2f", r->string, r->raw_string, r->num ? r->prob[0] : 0.0f); }   /* SKYLAR */
+void sky_sr_log_results(void) { if (!g_sr_data || !g_sr_data->multinet) return; esp_mn_results_t *r = g_sr_data->multinet->get_results(g_sr_data->model_data); if (r && sky_trace) sky_sr_note("sr: at close heard \"%s\" raw \"%s\" prob %.2f", r->string, r->raw_string, r->num ? r->prob[0] : 0.0f); }   /* SKYLAR */
 void sky_sr_info(void) { if (!g_sr_data) return; log_printf("sr: afe task core %d prio %d mode %d ringbuf %d\n", sky_afe_core, sky_afe_prio, sky_afe_mode_v, sky_afe_rb); log_printf("sr: feed chunk %d fetch chunk %d feed ch %d\n", g_sr_data->afe_handle->get_feed_chunksize(g_sr_data->afe_data), g_sr_data->afe_handle->get_fetch_chunksize(g_sr_data->afe_data), g_sr_data->afe_handle->get_feed_channel_num(g_sr_data->afe_data)); }   /* SKYLAR */
 
 // SKYLAR: replace the command set at runtime (call with the mode OFF; it must
@@ -232,7 +232,7 @@ static void audio_feed_task(void *arg) {
     /* Feed samples of an audio stream to the AFE_SR */
     int64_t skyT1 = esp_timer_get_time();   /* SKYLAR */
     g_sr_data->afe_handle->feed(g_sr_data->afe_data, audio_buffer);
-    { static int64_t fillUs = 0, feedUs = 0; static int n = 0; static int64_t last = 0; int64_t t2 = esp_timer_get_time(); fillUs += skyT1 - skyT0; feedUs += t2 - skyT1; n++; if (t2 - last > 1000000) { last = t2; log_printf("sr: feed loop %d/s, fill avg %lld us, afe feed avg %lld us\n", n, n ? fillUs / n : 0, n ? feedUs / n : 0); fillUs = feedUs = 0; n = 0; } }   /* SKYLAR */
+    { static int64_t fillUs = 0, feedUs = 0; static int n = 0; static int64_t last = 0; int64_t t2 = esp_timer_get_time(); fillUs += skyT1 - skyT0; feedUs += t2 - skyT1; n++; if (t2 - last > 1000000) { last = t2; if (sky_trace) log_printf("sr: feed loop %d/s, fill avg %lld us, afe feed avg %lld us\n", n, n ? fillUs / n : 0, n ? feedUs / n : 0); fillUs = feedUs = 0; n = 0; } }   /* SKYLAR */
     vTaskDelay(2);
   }
   vTaskDelete(NULL);
@@ -295,25 +295,25 @@ static void audio_detect_task(void *arg) {
       uint32_t nowMs = (uint32_t)(esp_timer_get_time() / 1000);
       if (nowMs - lastTrace >= 1000) {
         lastTrace = nowMs;
-        log_printf("sr: mode %d fetches %lu vad-speech %lu bytes %lu\n", (int)g_sr_data->mode, (unsigned long)fetches, (unsigned long)vadSpeech, (unsigned long)bytes);
+        if (sky_trace) log_printf("sr: mode %d fetches %lu vad-speech %lu bytes %lu\n", (int)g_sr_data->mode, (unsigned long)fetches, (unsigned long)vadSpeech, (unsigned long)bytes);
         fetches = vadSpeech = bytes = 0;
       }
     }
     if (g_sr_data->mode == SR_MODE_COMMAND) {
 
       esp_mn_state_t mn_state = ESP_MN_STATE_DETECTING;
-      if (sky_mn_need_clean) { sky_mn_need_clean = false; g_sr_data->multinet->clean(g_sr_data->model_data); log_printf("sr: mn clean\n"); }   /* SKYLAR */
+      if (sky_mn_need_clean) { sky_mn_need_clean = false; g_sr_data->multinet->clean(g_sr_data->model_data); if (sky_trace) log_printf("sr: mn clean\n"); }   /* SKYLAR */
       int64_t skyD0 = esp_timer_get_time(); (void)skyD0;   /* SKYLAR */
       mn_state = g_sr_data->multinet->detect(g_sr_data->model_data, res->data);
-      { static int64_t fUs = 0, dUs = 0, last = 0; static int n = 0; int64_t t = esp_timer_get_time(); fUs += skyF1 - skyF0; dUs += t - skyF1; n++; if (t - last > 1000000) { last = t; log_printf("sr: detect loop %d/s, fetch avg %lld us, detect avg %lld us\n", n, n ? fUs / n : 0, n ? dUs / n : 0); fUs = dUs = 0; n = 0; } }   /* SKYLAR */
-      { static int last = -1; if ((int)mn_state != last) { log_printf("sr: mn state %d -> %d\n", last, (int)mn_state); last = (int)mn_state; } }   /* SKYLAR */
+      { static int64_t fUs = 0, dUs = 0, last = 0; static int n = 0; int64_t t = esp_timer_get_time(); fUs += skyF1 - skyF0; dUs += t - skyF1; n++; if (t - last > 1000000) { last = t; if (sky_trace) log_printf("sr: detect loop %d/s, fetch avg %lld us, detect avg %lld us\n", n, n ? fUs / n : 0, n ? dUs / n : 0); fUs = dUs = 0; n = 0; } }   /* SKYLAR */
+      { static int last = -1; if ((int)mn_state != last) { if (sky_trace) log_printf("sr: mn state %d -> %d\n", last, (int)mn_state); last = (int)mn_state; } }   /* SKYLAR */
 
       if (ESP_MN_STATE_DETECTING == mn_state) {
         continue;
       }
 
       if (ESP_MN_STATE_TIMEOUT == mn_state) {
-        { esp_mn_results_t *r = g_sr_data->multinet->get_results(g_sr_data->model_data); if (r) sky_sr_note("sr: timeout, heard \"%s\" raw \"%s\" prob %.2f", r->string, r->raw_string, r->num ? r->prob[0] : 0.0f); }   /* SKYLAR */
+        { esp_mn_results_t *r = g_sr_data->multinet->get_results(g_sr_data->model_data); if (r && sky_trace) sky_sr_note("sr: timeout, heard \"%s\" raw \"%s\" prob %.2f", r->string, r->raw_string, r->num ? r->prob[0] : 0.0f); }   /* SKYLAR */
         sky_sr_set_mode(SR_MODE_OFF);
         log_d("Time out");
         sr_result_t result = {
@@ -375,7 +375,7 @@ esp_err_t sky_sr_set_mode(sr_mode_t mode) {
       // timeout clock into the next window, which then times out mid-phrase.
       // The reset itself runs on the detect task (see audio_detect_task) because
       // clean() must not race with detect().
-      if (sky_clean_enabled) sky_mn_need_clean = true;
+      sky_mn_need_clean = true;
       break;
 #else
     case SR_MODE_COMMAND: log_e("SR_MODE_COMMAND is not supported when CONFIG_SR_MN_EN_NONE is enabled"); return ESP_ERR_NOT_SUPPORTED;

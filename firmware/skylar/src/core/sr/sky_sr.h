@@ -57,7 +57,7 @@ esp_err_t sky_sr_start(
   sr_event_cb cb, void *cb_arg
 );
 esp_err_t sky_sr_stop(void);
-void sky_sr_set_clean_enabled(bool on);   // SKYLAR
+void sky_sr_set_trace(bool on);           // SKYLAR: per-second timing and decode trace
 esp_err_t sky_sr_set_commands(const sr_cmd_t *cmds, size_t n);   // SKYLAR
 esp_err_t sky_sr_set_threshold(float t);   // SKYLAR: MultiNet detection threshold 0..0.9999
 void sky_sr_log_results(void);

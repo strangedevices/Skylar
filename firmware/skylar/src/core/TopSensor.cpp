@@ -32,13 +32,6 @@ void TopSensor::begin() {
   M5StackChan.TouchSensor.recalibrate();
 }
 
-void TopSensor::setFastMode(bool fast) {
-  // CTRL1 (0x08): MS<<7 | FTC<<5 | ILC<<3 | RTC. BSP defaults: MS auto, FTC 1 (10 s), ILC 0, RTC 2.
-  uint8_t v = (uint8_t)((fast ? 1 : 0) << 7) | (1 << 5) | (0 << 3) | 2;
-  bool ok = M5.In_I2C.writeRegister8(0x68, 0x08, v, 100000);
-  LOGF("top: %s mode %s", fast ? "fast" : "auto", ok ? "set" : "write failed");
-}
-
 uint8_t TopSensor::lastMax() { return lastMaxV; }
 float TopSensor::lastTravel() { return lastTravelV; }
 
@@ -63,8 +56,10 @@ TopSensor::Event TopSensor::update(uint32_t now) {
     if (hasC) lastC = c;
     // Hold: fires once, while still pressed, after 600 ms of a real (>= 2) touch
     // that has not travelled. Phantoms never reach intensity 2 at brightness 128.
-    if (!holdFired && pressMax >= 2 && now - downAt >= 600 && fabsf(lastC - firstC) < 0.6f) {
-      holdFired = true;
+    // A hold changes the resting pitch, and phantom touches reach intensity 2 when the
+    // head is tipped back or being driven, so a hold needs a firm (intensity 3) press.
+    if (!holdFired && pressMax >= 3 && now - downAt >= 600 && fabsf(lastC - firstC) < 0.6f) {
+      holdFired = true; lastMaxV = pressMax;
       LOGF("top: hold (max %u)", pressMax);
       return Event::Hold;
     }
@@ -76,12 +71,13 @@ TopSensor::Event TopSensor::update(uint32_t now) {
   float travel = lastC - firstC;
   lastMaxV = pressMax; lastTravelV = travel;
   uint32_t held = now - downAt;
-  if (pressMax < 2) { LOGF("top: ignored (max %u, %lu ms)", pressMax, held); return Event::None; }
+  if (pressMax < 2) { if (trace) LOGF("top: ignored (max %u, %lu ms)", pressMax, held); return Event::None; }   // noise: logged only with the zone trace on
   if (nZones >= 2 && fabsf(travel) >= 0.6f && held < 1500) {
     LOGF("top: swipe %s (travel %.2f, zones %d, %lu ms)", travel > 0 ? "forward" : "backward", travel, nZones, held);
     return travel > 0 ? Event::SwipeForward : Event::SwipeBackward;
   }
   if (holdFired) return Event::None;      // already acted on the hold
+  if (held >= 600) { if (trace) LOGF("top: long weak press ignored (max %u, %lu ms)", pressMax, held); return Event::None; }   // too long for a tap, too weak for a hold
   LOGF("top: click (max %u, %lu ms)", pressMax, held);
   return Event::Click;
 }

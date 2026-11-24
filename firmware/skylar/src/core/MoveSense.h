@@ -11,7 +11,5 @@ void update(uint32_t nowMs);          // ~50 Hz
 Event poll(float& degrees);           // Turned carries the signed angle about vertical
 void suppress(uint32_t ms);           // own motion expected: ignore for this long
 float yawRate();                      // deg/s about the vertical axis (gravity), bias corrected
-void resetTurn();                     // start measuring a turn
-float turned();                       // degrees turned about vertical since resetTurn()
 bool ok();
 }

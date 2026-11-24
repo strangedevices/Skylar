@@ -24,7 +24,6 @@ bool firstAudioLogged = true;
 bool ready = false;
 bool muted = false;
 volatile bool discard = false;                     // set by stop(): ignore samples until the engine goes idle
-int volume = 240;                                  // speaker volume while speaking, 0..255
 
 size_t available() { return (head + kRingSamples - tail) % kRingSamples; }
 

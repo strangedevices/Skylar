@@ -82,8 +82,6 @@ void Gimbal::lookTo(int yawDeg, int pitchDeg, int speed) {
 }
 bool Gimbal::moving() { return M5StackChan.Motion.isMoving(); }
 void Gimbal::stop() { M5StackChan.Motion.stop(); lastCommandAt = millis(); expectedPitch = pitch(); }
-void Gimbal::stopRotation() { M5StackChan.Motion.rotateYaw(0); }   // Motion.stop() does NOT stop a velocity rotation
-void Gimbal::rotate(int velocity) { MoveSense::suppress(1500); M5StackChan.Motion.rotateYaw(velocity); lastCommandAt = millis(); }
 int Gimbal::yaw() { return M5StackChan.Motion.getCurrentYawAngle() / 10; }
 int Gimbal::pitch() { return M5StackChan.Motion.getCurrentPitchAngle() / 10; }
 

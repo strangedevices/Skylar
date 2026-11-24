@@ -33,12 +33,12 @@ const char* markWord(int s) {
 }  // namespace
 
 bool Interview::active() { return st != Step::Idle; }
-bool Interview::sensesSuspended() { return st == Step::PhotoFirst || st == Step::Countdown || st == Step::Commencing || st == Step::Posing; }
+bool Interview::sensesSuspended() { return st == Step::PhotoFirst || st == Step::Countdown || st == Step::Commencing || st == Step::Posing || st == Step::Homing; }   // Homing too: phantom touches while the head is driven back
 Step Interview::step() { return st; }
 const char* Interview::stepName() {
   switch (st) {
-    case Step::PhotoFirst: return "first photo"; case Step::Countdown: return "turn me to your guest"; case Step::Commencing: return "commencing";
-    case Step::Posing: return "getting into position"; case Step::Recording: return "recording"; case Step::Homing: return "returning"; default: return "idle";
+    case Step::PhotoFirst: return "first photo"; case Step::Countdown: return "turn to your guest"; case Step::Commencing: return "commencing";
+    case Step::Posing: return "taking position"; case Step::Recording: return "recording"; case Step::Homing: return "returning"; default: return "idle";
   }
 }
 int Interview::countdownRemaining() {

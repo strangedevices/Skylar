@@ -16,6 +16,6 @@ class CameraScreen : public Screen {
   uint32_t _lastFrame = 0;
   uint32_t _flashUntil = 0;
   uint32_t _frames = 0, _partial = 0, _lastStat = 0;
-  char _status[40] = {0};
+  char _status[80] = {0};
   bool _live = false;
 };

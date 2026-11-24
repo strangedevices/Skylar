@@ -20,7 +20,7 @@ void moved();                                      // IMU: picked up or pushed
 void turned(float degrees);                        // IMU: rotated on its base
 void requestLook();                                // voice: look around now, three glances
 void sleep();                                      // real sleep until woken
-void wake();
+bool wake();                                       // false if not asleep, or still inside the settle period after falling asleep
 bool asleep();
 void lookNow();                                    // debug: start a look-around if allowed
 }

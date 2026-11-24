@@ -14,8 +14,6 @@ void home();
 void lookTo(int yawDeg, int pitchDeg, int speed);   // absolute, clamped; no logging (used by idle behaviours)
 bool moving();
 void stop();                                   // halt where it is
-void stopRotation();                           // ends rotate(); stops within ~4 degrees
-void rotate(int velocity);                     // continuous yaw, -1000..1000; servo feedback is invalid past +/-128 deg
 void setPowered(bool on);                      // servo supply; off while recording (mic noise) and for deep idle
 int yaw();                                      // degrees as reported by the servo
 int pitch();

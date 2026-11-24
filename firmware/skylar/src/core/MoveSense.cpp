@@ -9,7 +9,6 @@ uint32_t lastSample = 0, lastUs = 0, suppressUntil = 0, lastSelf = 0;
 float gx = 0, gy = 0, gz = 1;            // low-passed gravity direction (g)
 float bx = 0, by = 0, bz = 0;            // gyro bias (deg/s)
 float rate = 0;                          // yaw rate about vertical
-float turnAcc = 0;                       // for resetTurn()/turned()
 // external movement detection
 uint32_t busySince = 0, quietSince = 0, lastMovedEvent = 0;
 float extTurn = 0; bool turning = false;
@@ -20,8 +19,6 @@ void MoveSense::begin() { present = M5.Imu.isEnabled(); LOGF("imu: %s", present 
 bool MoveSense::ok() { return present; }
 void MoveSense::suppress(uint32_t ms) { uint32_t u = millis() + ms; if ((int32_t)(u - suppressUntil) > 0) suppressUntil = u; }
 float MoveSense::yawRate() { return rate; }
-void MoveSense::resetTurn() { turnAcc = 0; }
-float MoveSense::turned() { return turnAcc; }
 
 MoveSense::Event MoveSense::poll(float& degrees) {
   Event e = pending; degrees = pendingDeg; pending = Event::None; return e;
@@ -42,7 +39,6 @@ void MoveSense::update(uint32_t now) {
   gx += (ax - gx) * 0.05f; gy += (ay - gy) * 0.05f; gz += (az - gz) * 0.05f;
   float gn = sqrtf(gx * gx + gy * gy + gz * gz); if (gn < 0.1f) gn = 1;
   rate = (wx * gx + wy * gy + wz * gz) / gn;
-  turnAcc += rate * dt;
   // gyro bias: learn only when clearly still
   if (wmag < 2.0f && fabsf(amag - 1.0f) < 0.05f) { bx += (d.gyro.x - bx) * 0.01f; by += (d.gyro.y - by) * 0.01f; bz += (d.gyro.z - bz) * 0.01f; }
 

@@ -91,6 +91,7 @@ uint32_t lastLookPhoto = 0;
 constexpr uint32_t kLookPhotoEveryMs = 4 * 60000;   // at most one look-around photo every four minutes
 int bowStage = 0;
 constexpr uint32_t kSleepAfterDrowsyMs = 10 * 60000;
+constexpr uint32_t kSleepGraceMs = 4000;
 
 void enter(State s, uint32_t now) {
   if (s == st) return;
@@ -149,20 +150,24 @@ void Personality::sleep() {
   enter(State::Asleep, now);
 }
 
-void Personality::wake() {
-  if (st != State::Asleep) return;
+bool Personality::wake() {
+  if (st != State::Asleep) return false;
   uint32_t now = millis();
+  // The press, tap or voice that asked for sleep also shakes the robot and puts
+  // a hand in front of it; ignore wake triggers until things have settled.
+  if (now - stateSince < kSleepGraceMs) return false;
   if (servosOffForSleep) { Gimbal::setPowered(true); servosOffForSleep = false; }
   enter(State::Attentive, now);        // restores brightness, expression, says a wake line
   lastActivity = now; activity = false;
   goHome();
+  return true;
 }
 
 void Personality::requestLook() { lookRequested = true; }
 
 // Picked up, pushed or carried.
 void Personality::moved() {
-  if (st == State::Asleep) { LOGF("moved while asleep: waking"); wake(); return; }
+  if (st == State::Asleep) { if (wake()) LOGF("moved while asleep: woke"); return; }
   if (st == State::Dancing) return;
   activity = true;
   if (face) face->setExpression(Expression::Alert, 1500);

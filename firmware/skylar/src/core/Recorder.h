@@ -17,8 +17,6 @@ bool play(const char* wavPath);         // plays a 16-bit mono/stereo PCM WAV
 bool playLast();
 void stopPlayback();
 void setGrabInterval(int seconds);      // 0 = off
-void setPlayVolume(int v);
-void setRamOnly(bool on);               // diagnostic: no SD writes during capture              // speaker volume used for playback, 0..255
 int grabInterval();
 void grabNow();                         // one image into the current session (or /skylar/images)
 
