@@ -7,3 +7,5 @@ secrets/
 # never commit captures from the device: it photographs and records a real room
 *.wav
 *.jpg
+# vision model files are fetched by firmware/bench-vision/get_models.ps1
+*.espdl

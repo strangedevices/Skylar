@@ -200,6 +200,11 @@ microphone and speaker cannot run together on this board.
 4. **Tethered mode**: a USB serial link to a host program supplying LLM, STT
    and TTS.
 5. **Archive search** by date, tag and caption.
+6. **Local vision glances** (stretch): face triggering and tracking, and simple
+   events such as a raised hand, during look-arounds, gated by ambient light
+   and proximity. Feasible in short glances; see
+   [vision-feasibility.md](vision-feasibility.md). After Wi-Fi, once the
+   internal RAM left over is known.
 
 ## 11. Open items
 

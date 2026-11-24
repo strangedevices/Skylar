@@ -13,6 +13,7 @@ behaviours driven by touch, proximity and movement. Cloud features come next.
 - `docs/spec.md` - what Skylar does and what comes next.
 - `docs/hardware.md` - the hardware, pin maps, and measured findings behind
   the engineering choices. Read it before touching audio, listening or motion.
+- `docs/vision-feasibility.md` - can local vision models be part of Skylar? Measurements and a recommendation.
 - `docs/skylar.example.json` - template for `/skylar.json` on the SD card.
 - `firmware/skylar` - the firmware.
 - `firmware/lib/picotts` - PlatformIO wrapper for the SVOX Pico engine.
@@ -29,6 +30,7 @@ behaviours driven by touch, proximity and movement. Cloud features come next.
   | bench-tts | Pico text-to-speech timing |
   | bench-camera | camera sharing the internal I2C bus |
   | bench-prox | proximity calibration; VL53L0X on PORT.A |
+  | bench-vision | on-device face, person and hand detection with ESP-DL; see `docs/vision-feasibility.md` |
 
 ## Building
 
