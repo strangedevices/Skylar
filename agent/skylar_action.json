@@ -1,7 +1,7 @@
 {
   "type": "client",
   "name": "skylar_action",
-  "description": "Make Skylar's robot body do something: move its head, take or show a photo, change the screen or the volume, tell the time, start a recording or an interview, play the last recording, dance, look around, go to sleep or end the conversation. Use it whenever the person asks for one of these.",
+  "description": "Make Skylar's robot body do something: move its head, take or show a photo, change the screen or the volume, tell the time, check its battery, start a recording or an interview, play the last recording, dance, look around, go to sleep or end the conversation. It can also report: get_body_state says where the head points, what is in front of the face, the light and the screen; get_status says how the Wi-Fi, clock, card, memory and battery are. Use it whenever the person asks for one of these, or when you need to know your situation.",
   "response_timeout_secs": 10,
   "disable_interruptions": false,
   "interruption_mode": "allow",
@@ -50,6 +50,10 @@
           "dance",
           "go_to_sleep",
           "get_time",
+          "check_battery",
+          "get_body_state",
+          "get_status",
+          "open_network",
           "end_conversation"
         ],
         "is_system_provided": false,

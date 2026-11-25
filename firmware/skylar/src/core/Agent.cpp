@@ -53,7 +53,7 @@ bool windowMode = false;
 uint32_t idleMs = 0, lastTick = 0, endedAt = 0;
 volatile bool turnFinal = false;                   // task -> main: the server marked the end of the agent's reply
 struct ToolCall { char id[72]; char action[32]; };
-struct ToolResult { char id[72]; char text[96]; bool isError; };
+struct ToolResult { char id[72]; char text[420]; bool isError; };   // an empty id marks background context, not a result
 QueueHandle_t qCall = nullptr, qResult = nullptr;
 TaskHandle_t taskHandle = nullptr;
 volatile bool speakingNow = false;                // main -> task: playback is running, keep the server from re-prompting
@@ -299,7 +299,9 @@ void agentTask(void*) {
     if (closed) break;
     { ToolResult r;
       while (xQueueReceive(qResult, &r, 0) == pdTRUE) {
-        JsonDocument d; d["type"] = "client_tool_result"; d["tool_call_id"] = r.id; d["result"] = r.text; d["is_error"] = r.isError;
+        JsonDocument d;
+        if (r.id[0]) { d["type"] = "client_tool_result"; d["tool_call_id"] = r.id; d["result"] = r.text; d["is_error"] = r.isError; }
+        else { d["type"] = "contextual_update"; d["text"] = r.text; }
         int n = serializeJson(d, up, sizeof up);
         if (!sendText(up, n)) { fail("connection lost while sending"); break; }
       } }
@@ -497,5 +499,11 @@ void Agent::actionResult(const char* id, const char* text, bool isError) {
   if (!qResult || st == State::Idle) return;
   ToolResult r = {};
   strncpy(r.id, id, sizeof r.id - 1); strncpy(r.text, text, sizeof r.text - 1); r.isError = isError;
+  xQueueSend(qResult, &r, 0);
+}
+void Agent::context(const char* text) {
+  if (!qResult || st == State::Idle) return;
+  ToolResult r = {};
+  strncpy(r.text, text, sizeof r.text - 1);
   xQueueSend(qResult, &r, 0);
 }

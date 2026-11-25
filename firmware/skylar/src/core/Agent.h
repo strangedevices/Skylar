@@ -29,4 +29,7 @@ const char* lastError();           // why the last conversation ended, "" if it 
 // loop takes each request, does it, and reports back in a few words.
 bool pollAction(char* id, size_t idLen, char* action, size_t actionLen);
 void actionResult(const char* id, const char* text, bool isError = false);
+// Something the agent should know but need not answer: where its head points,
+// that it was picked up. Sent as background context; it does not interrupt.
+void context(const char* text);
 }

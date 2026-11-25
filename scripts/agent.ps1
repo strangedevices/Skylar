@@ -102,11 +102,11 @@ function ShowDiff($live, $local, $label) {
   $changed
 }
 
-# Action names from the firmware: every {"name", Listen::CMD_...} in kActs, plus the two handled separately.
+# Action names from the firmware: every {"name", Listen::CMD_...} in kActs, plus the ones handled separately.
 function FirmwareActions {
   $src = Get-Content (Join-Path $root 'firmware/skylar/src/main.cpp') -Raw
   $names = [regex]::Matches($src, '\{"([a-z_]+)",\s*Listen::CMD_[A-Z_]+,\s*(Now|Move|After)\}') | ForEach-Object { $_.Groups[1].Value }
-  @($names) + @('get_time', 'end_conversation')
+  @($names) + @('get_time', 'check_battery', 'get_body_state', 'get_status', 'open_network', 'end_conversation')
 }
 function DefaultTool {
   [ordered]@{

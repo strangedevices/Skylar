@@ -22,6 +22,7 @@
 #include "screens/NetworkScreen.h"
 #include "core/Net.h"
 #include "core/Agent.h"
+#include "core/Archive.h"
 #include "core/VoiceCache.h"
 #include "core/Settings.h"
 #include "core/Interview.h"
@@ -77,7 +78,7 @@ static void raiseAttention(const char* source) {
   // A tap during an interview's set-up moves aborts it.
   if (Interview::sensesSuspended()) return;      // interview countdown: only the on-screen stop button cancels
   // In a conversation with the online agent a tap cuts its speech short; otherwise it changes nothing.
-  if (Agent::active()) { Personality::noteActivity(); if (Agent::state() == Agent::State::Speaking) Agent::interrupt(); return; }
+  if (Agent::active()) { Personality::noteActivity(); if (Agent::state() == Agent::State::Speaking) { Agent::interrupt(); Agent::context("The person just tapped you to stop you talking."); } return; }
   // While recording the mic is busy, so a tap on the head or a hand close in stops it.
   if (Recorder::state() == Recorder::State::Recording) {
     if (Recorder::elapsedMs() < 2000) { LOGF("attention (%s) ignored: recording just started", source); return; }
@@ -115,6 +116,31 @@ static void toggleTalk() {
   else sayAny({"Not just now.", "Give me a moment first."});
 }
 
+// What the agent can be told about the body it is in. Kept to plain sentences:
+// it goes to a language model, not a parser.
+static void bodyState(char* out, size_t n) {
+  static const char* kZone[] = {"nothing within 20 cm", "something 10 to 20 cm away", "something 5 to 10 cm away", "something closer than 5 cm"};
+  int light = Proximity::ambient();
+  auto dt = Clock::now();
+  snprintf(out, n, "Head yaw %d degrees (0 is straight ahead, positive is your left), pitch %d degrees (resting %d; 5 looks down, 85 looks straight up). "
+           "In front of your face: %s. The room is %s. Your screen shows the %s page. Battery %d percent, %s. Local time %02d:%02d. Volume %d of 255.",
+           Gimbal::yaw(), Gimbal::pitch(), Gimbal::pitchHome(), kZone[(int)Proximity::zone()], light < 60 ? "dark" : (light < 300 ? "dim" : "bright"),
+           shell.current() ? shell.current()->name() : "?", (int)M5.Power.getBatteryLevel(), Personality::onUsbPower() ? "on USB power" : "running on battery",
+           dt.time.hours, dt.time.minutes, Settings::volume());
+}
+
+static void deviceStatus(char* out, size_t n) {
+  if (millis() - Archive::lastScanMs() > 60000 || Archive::lastScanMs() == 0) Archive::rescan();
+  int photos = 0, recs = 0;
+  for (auto& it : Archive::items()) { if (it.kind == Archive::Kind::Image) ++photos; else ++recs; }
+  int rssi = Net::rssi();
+  snprintf(out, n, "Wi-Fi %s, signal %d dBm (%s). Clock %s. On the card: %d photos and %d recordings. Fixed phrases in your voice: %s. "
+           "Free memory: %u KB internal, %u KB extended. Running for %lu minutes. Battery %d percent, %s.",
+           Net::online() ? "online" : "not online", rssi, rssi > -60 ? "strong" : (rssi > -75 ? "fair" : "weak"), Net::timeSynced() ? "set from the network" : "not synced",
+           photos, recs, VoiceCache::statusText(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(ESP.getFreePsram() / 1024),
+           (unsigned long)(millis() / 60000), (int)M5.Power.getBatteryLevel(), Personality::onUsbPower() ? "on USB power" : "running on battery");
+}
+
 // Local actions asked for by the online agent. Head moves need servo power,
 // which is off during a conversation (it chirps into the microphones): it is
 // switched on for the move and off again a couple of seconds later.
@@ -146,6 +172,15 @@ static void agentAction(const char* id, const char* action) {
   if (!strcmp(action, "get_time")) {
     auto dt = Clock::now(); char t[64];
     snprintf(t, sizeof t, "%04d-%02d-%02d %02d:%02d local time", dt.date.year, dt.date.month, dt.date.date, dt.time.hours, dt.time.minutes);
+    Agent::actionResult(id, t); return;
+  }
+  if (!strcmp(action, "get_body_state")) { char t[420]; bodyState(t, sizeof t); Agent::actionResult(id, t); return; }
+  if (!strcmp(action, "get_status")) { char t[420]; deviceStatus(t, sizeof t); Agent::actionResult(id, t); return; }
+  if (!strcmp(action, "open_network")) { shell.goToScreen(&networkScreen); Agent::actionResult(id, "done"); return; }
+  if (!strcmp(action, "check_battery")) {
+    char t[96]; bool usb = Personality::onUsbPower();
+    snprintf(t, sizeof t, "battery %d percent, %s", (int)M5.Power.getBatteryLevel(),
+             usb ? (M5.Power.isCharging() ? "on USB power and charging" : "on USB power, not charging") : "running on battery");
     Agent::actionResult(id, t); return;
   }
   if (!strcmp(action, "end_conversation")) { agentAfterCmd = -1; Agent::actionResult(id, "will hang up once you have said goodbye"); return; }
@@ -415,8 +450,8 @@ void loop() {
   if (Dance::active()) MoveSense::suppress(1000);
   MoveSense::update(now);
   { float deg; auto mv = MoveSense::poll(deg);
-    if (mv == MoveSense::Event::Moved) Personality::moved();
-    else if (mv == MoveSense::Event::Turned) Personality::turned(deg); }
+    if (mv == MoveSense::Event::Moved) { Personality::moved(); Agent::context("Your body was just picked up or pushed."); }
+    else if (mv == MoveSense::Event::Turned) { Personality::turned(deg); char t[80]; snprintf(t, sizeof t, "Your body was just turned on its base by about %d degrees.", (int)deg); Agent::context(t); } }
   if (faceScreen.takeCentreTap()) raiseAttention("face tap");
   if (faceScreen.takeSleepRequest()) { if (Agent::active()) Agent::stop("going to sleep"); Personality::sleep(); }
   if (faceScreen.takeSnapRequest()) Recorder::grabNow();
@@ -453,6 +488,10 @@ void loop() {
     if (agentAfterCmd != -2 && Agent::state() == Agent::State::Listening) { int cmd = agentAfterCmd; agentAfterCmd = -2; Agent::stop(""); if (cmd >= 0) handleCommand(cmd); }
     if (!Agent::active()) { agentAfterCmd = -2; agentMoveAt = agentPowerOffAt = 0; }
     auto as = Agent::state();
+    // Once connected, tell the agent where it is: it cannot see its own body.
+    if (was == Agent::State::Connecting && as != Agent::State::Idle && as != Agent::State::Connecting) {
+      char t[420]; int k = snprintf(t, sizeof t, "Your robot body right now. "); bodyState(t + k, sizeof t - k); Agent::context(t);
+    }
     if (as != was) {
       if (was != Agent::State::Idle && as == Agent::State::Idle && Agent::lastError()[0]) {
         if (Agent::connectedOnce()) sayAny({"We got cut off.", "Oh. The line dropped.", "Lost them. It is just me again."});
