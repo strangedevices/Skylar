@@ -27,6 +27,8 @@ constexpr size_t kDownSamples = 16000 * 30;       // agent speech buffered ahead
 constexpr size_t kMsgCap = 384 * 1024;            // largest server message accepted
 constexpr size_t kPlayChunk = 2048;
 constexpr uint32_t kTurnGapMs = 700;              // no agent audio for this long after playback = our turn
+constexpr uint32_t kWindowIdleMs = 15000;         // attention-opened conversation: this long listening with nobody speaking closes it
+constexpr float kSpeechLevel = 0.03f;             // microphone level that counts as someone speaking
 constexpr uint32_t kQuietEndMs = 60000;           // nothing heard from either side: hang up
 constexpr uint32_t kMaxMs = 10 * 60000;           // hard cap on one conversation
 
@@ -44,6 +46,10 @@ volatile uint32_t lastAudioRx = 0;                // millis of the last agent au
 volatile uint32_t lastHeard = 0;                  // millis of the last transcript or audio
 volatile bool dropDown = false;                   // main -> task: discard agent audio until the next turn
 volatile uint32_t rxMsgs = 0, txMsgs = 0, rxAudioBytes = 0;
+volatile bool awaitingReply = false;               // the server has the user's turn; its reply has not arrived yet
+volatile bool userSpoke = false;                   // task -> main: a transcript of the user arrived
+bool windowMode = false;
+uint32_t idleMs = 0, lastTick = 0, endedAt = 0;
 volatile bool turnFinal = false;                   // task -> main: the server marked the end of the agent's reply
 struct ToolCall { char id[72]; char action[32]; };
 struct ToolResult { char id[72]; char text[96]; bool isError; };
@@ -77,7 +83,7 @@ void fail(const char* why) { strncpy(closeWhy, why, sizeof closeWhy - 1); closed
 
 // ---- microphone capture (same shape as the Recorder's) ----
 void captureTask(void*) {
-  int fill = 0;
+  int fill = 0, started = 0;
   M5.Mic.record(micChunks[0], kMicChunk, kMicRate, false);
   M5.Mic.record(micChunks[1], kMicChunk, kMicRate, false);
   while (capRun) {
@@ -85,6 +91,9 @@ void captureTask(void*) {
     if (!capRun) break;
     int next = (fill + 2) % kMicChunks;
     if (next == micTail) micDropped++;
+    // The first moments after the microphone starts are a switch-on transient
+    // that the server took for speech: those chunks go up as silence.
+    if (started < 3) { ++started; memset(micChunks[fill], 0, kMicChunk * sizeof(int16_t)); }
     int peak = 0;
     for (size_t i = 0; i < kMicChunk; i += 8) { int a = abs(micChunks[fill][i]); if (a > peak) peak = a; }
     micLvl = micLvl * 0.6f + (peak / 32768.0f) * 0.4f;
@@ -171,7 +180,7 @@ void handleMessage(char* m, int len) {
     if (!q) return;
     char* e = strchr(q + 1, '"');
     if (!e) e = m + len;
-    lastAudioRx = lastHeard = millis();
+    lastAudioRx = lastHeard = millis(); awaitingReply = false;
     *a = 0;                                          // search the small parts either side of the audio text
     turnFinal = strstr(m, "\"is_final\":true") || strstr(e, "\"is_final\":true") || strstr(m, "\"is_final\": true") || strstr(e, "\"is_final\": true");
     decodeAudio(q + 1, e);
@@ -194,7 +203,9 @@ void handleMessage(char* m, int len) {
     outRate = r; connected = true; lastHeard = millis();
   } else if (!strcmp(type, "user_transcript")) {
     lastHeard = millis();
-    LOGF("you: %s", (const char*)(doc["user_transcription_event"]["user_transcript"] | ""));
+    const char* said = doc["user_transcription_event"]["user_transcript"] | "";
+    if (said[0] && strcmp(said, "...")) { userSpoke = true; awaitingReply = true; }
+    LOGF("you: %s", said);
   } else if (!strcmp(type, "agent_response")) {
     lastHeard = millis();
     LOGF("agent: %s", (const char*)(doc["agent_response_event"]["agent_response"] | ""));
@@ -344,7 +355,11 @@ float Agent::level() { return lvl; }
 float Agent::micLevel() { return micLvl; }
 const char* Agent::lastError() { return err; }
 
-bool Agent::start() {
+bool Agent::waiting() { return st == State::Connecting || (st == State::Listening && awaitingReply); }
+bool Agent::connectedOnce() { return connected; }
+uint32_t Agent::endedMs() { return endedAt; }
+
+bool Agent::start(bool window) {
   if (st != State::Idle || taskAlive) return false;
   reapTask();
   if (!qCall) { qCall = xQueueCreate(4, sizeof(ToolCall)); qResult = xQueueCreate(4, sizeof(ToolResult)); }
@@ -366,12 +381,15 @@ bool Agent::start() {
   dHead = dTail = 0; micHead = micTail = 0; dropDown = false;
   connected = closed = false; closeWhy[0] = 0; rxMsgs = txMsgs = rxAudioBytes = 0; micDropped = 0;
   startedAt = millis(); lastAudioRx = lastHeard = startedAt; lvl = 0;
+  windowMode = window; idleMs = 0; lastTick = startedAt; userSpoke = false; awaitingReply = false;
   internalAtStart = Net::internalFreeNow();
   run = true; taskAlive = true;
   // The stack lives in PSRAM: internal RAM is what runs out during a conversation.
   // That is safe only because this task never writes to flash (log lines are queued).
   turnFinal = false;
-  if (xTaskCreatePinnedToCoreWithCaps(agentTask, "agent", 12288, nullptr, 3, &taskHandle, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
+  // Priority 1, below M5Unified's speaker task (2): at 3, decoding a burst of
+  // incoming speech starved playback and put clicks in the agent's voice.
+  if (xTaskCreatePinnedToCoreWithCaps(agentTask, "agent", 12288, nullptr, 1, &taskHandle, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
     run = false; taskAlive = false; Gimbal::setPowered(true);
     strcpy(err, "no memory for the task"); LOGF("agent: %s", err); return false;
   }
@@ -393,7 +411,8 @@ void Agent::stop(const char* why) {
   M5.Speaker.setVolume(Settings::volume());
   spkOpen = false;
   Gimbal::setPowered(true);
-  strncpy(err, why ? why : "", sizeof err - 1);
+  endedAt = millis();
+  strncpy(err, why ? why : "", sizeof err - 1); err[sizeof err - 1] = 0;
   LOGF("agent: ended%s%s after %lu s", err[0] ? ": " : "", err, (unsigned long)((millis() - startedAt) / 1000));
   LOGF("agent: %lu msgs in, %lu out, %lu KB speech, %lu mic drops, RAM min %u KB", (unsigned long)rxMsgs, (unsigned long)txMsgs,
        (unsigned long)(rxAudioBytes / 1024), (unsigned long)micDropped, (unsigned)(Net::internalMinEver() / 1024));
@@ -423,6 +442,14 @@ void Agent::update(uint32_t) {
   }
   if (now - lastHeard > kQuietEndMs && (int32_t)(now - lastHeard) > 0) { stop("nobody spoke for a minute"); return; }
 
+  // A conversation opened by attention is a listening window, like the local
+  // one: it closes itself once nobody has spoken for a while. Time spent
+  // listening counts; time the agent spends talking does not.
+  uint32_t dt = now - lastTick; lastTick = now;
+  if (userSpoke || (st == State::Listening && micLvl > kSpeechLevel)) { userSpoke = false; idleMs = 0; }
+  else if (st == State::Listening) idleMs += dt;
+  if (windowMode && idleMs > kWindowIdleMs) { stop(""); return; }
+
   size_t avail = dAvail();
   if (st == State::Listening) {
     if (avail > 0) { set(State::Speaking); speakSince = now; }
@@ -430,7 +457,7 @@ void Agent::update(uint32_t) {
   }
   // Speaking: start once a little is buffered, keep two chunks queued.
   if (!spkOpen) {
-    if (avail >= (size_t)outRate / 4 || (avail > 0 && now - lastAudioRx > 200 && (int32_t)(now - lastAudioRx) > 0)) openSpeaker();
+    if (avail >= (size_t)outRate * 2 / 5 || (avail > 0 && now - lastAudioRx > 200 && (int32_t)(now - lastAudioRx) > 0)) openSpeaker();
   }
   if (spkOpen) {
     M5.Speaker.setVolume(Settings::volume());      // "speak up" takes effect mid-reply

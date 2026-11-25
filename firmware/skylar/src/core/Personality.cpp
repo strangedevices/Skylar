@@ -5,6 +5,7 @@
 #include "Gimbal.h"
 #include "Proximity.h"
 #include "Config.h"
+#include "Agent.h"
 #include "Speech.h"
 #include "Camera.h"
 #include <SD.h>
@@ -62,6 +63,7 @@ constexpr uint32_t kChatterGapMs = 6000;    // never two remarks closer than thi
 bool say(Lines& l, int percent = 100, bool force = false) {
   uint32_t now = millis();
   if (!force && now - lastSpoke < kChatterGapMs) return false;
+  if (Agent::active() || (Agent::endedMs() && now - Agent::endedMs() < 8000)) return false;   // let a conversation settle before the local voice chips in
   if ((int)(esp_random() % 100) >= percent) return false;
   if (Speech::isSpeaking()) return false;
   int pick; do { pick = esp_random() % l.n; } while (l.n > 1 && pick == l.last);

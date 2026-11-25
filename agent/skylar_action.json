@@ -1,0 +1,69 @@
+{
+  "type": "client",
+  "name": "skylar_action",
+  "description": "Make Skylar's robot body do something: move its head, take or show a photo, change the screen or the volume, tell the time, start a recording or an interview, play the last recording, dance, look around, go to sleep or end the conversation. Use it whenever the person asks for one of these.",
+  "response_timeout_secs": 10,
+  "disable_interruptions": false,
+  "interruption_mode": "allow",
+  "force_pre_tool_speech": false,
+  "pre_tool_speech": "auto",
+  "assignments": [],
+  "tool_call_sound": null,
+  "tool_call_sound_behavior": "auto",
+  "tool_error_handling_mode": "auto",
+  "parameters": {
+    "description": "",
+    "dynamic_variable": "",
+    "is_omitted": false,
+    "type": "object",
+    "required": [
+      "action"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "provide a valid enum value based on the users intent",
+        "enum": [
+          "look_up",
+          "look_down",
+          "look_left",
+          "look_right",
+          "look_at_me",
+          "take_photo",
+          "show_last_photo",
+          "volume_up",
+          "volume_down",
+          "mute_local_voice",
+          "unmute_local_voice",
+          "show_face",
+          "show_log",
+          "show_help",
+          "open_camera",
+          "open_recorder",
+          "open_archive",
+          "open_settings",
+          "open_dance_page",
+          "start_recording",
+          "play_last_recording",
+          "start_interview",
+          "look_around",
+          "dance",
+          "go_to_sleep",
+          "get_time",
+          "end_conversation"
+        ],
+        "is_system_provided": false,
+        "dynamic_variable": "",
+        "allowed_values": null,
+        "allowed_values_dynamic_variable": "",
+        "constant_value": "",
+        "is_omitted": false
+      }
+    }
+  },
+  "expects_response": true,
+  "dynamic_variables": {
+    "dynamic_variable_placeholders": {}
+  },
+  "execution_mode": "immediate"
+}

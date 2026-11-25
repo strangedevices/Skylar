@@ -11,7 +11,11 @@
 namespace Agent {
 enum class State { Idle, Connecting, Listening, Speaking };
 bool configured();                 // an agent id is in /skylar.json
-bool start();                      // false if offline, unconfigured or the audio path is busy
+bool start(bool window = false);   // false if offline, unconfigured or the audio path is busy.
+                                   // window: opened by attention, so it closes itself after 15 s without anyone speaking
+bool waiting();                    // connecting, or the agent has heard the user and its reply has not started
+bool connectedOnce();              // the last conversation got as far as the agent answering
+uint32_t endedMs();                // millis when the last conversation ended, 0 if there has been none
 void stop(const char* why);        // ends the conversation and gives the audio path back
 void interrupt();                  // cut the agent's current speech short and listen
 bool active();                     // anything but Idle

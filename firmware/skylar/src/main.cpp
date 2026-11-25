@@ -94,7 +94,11 @@ static void raiseAttention(const char* source) {
   }
   LOGF("attention: %s", source);
   if (Speech::isSpeaking()) Speech::stop();
-  faceScreen.attention(); shell.goTo(0); openListening();
+  faceScreen.attention(); shell.goTo(0);
+  // Fall forward: online, attention opens a conversation with the agent (it
+  // closes itself when nobody speaks). Offline, the local listening window.
+  if (Net::online() && Agent::configured() && Agent::start(true)) faceScreen.setExpression(Expression::Thinking, 3000);
+  else openListening();
 }
 
 // The talk button: start a conversation with the online agent, or end the one in progress.
@@ -115,31 +119,52 @@ static void toggleTalk() {
 // switched on for the move and off again a couple of seconds later.
 static int agentMoveCmd = -1;
 static uint32_t agentMoveAt = 0, agentPowerOffAt = 0;
-static int agentAfter = 0;                 // when the agent has finished speaking: 1 = end the conversation, 2 = and sleep
+static int agentAfterCmd = -2;             // -2 nothing; -1 hang up once the agent has finished speaking; else hang up, then run this command
 
+// Every local voice command is also an action the agent can ask for, so the
+// conversation is the voice interface when Skylar is online. "After" actions
+// need the audio path or the servos for a while: the agent says a short
+// goodbye, the conversation ends, and then they run.
 static void agentAction(const char* id, const char* action) {
-  static const struct { const char* name; int cmd; } kMoves[] = {
-    {"look_up", Listen::CMD_HEAD_UP}, {"look_down", Listen::CMD_HEAD_DOWN}, {"look_left", Listen::CMD_HEAD_LEFT},
-    {"look_right", Listen::CMD_HEAD_RIGHT}, {"look_at_me", Listen::CMD_LOOK_AT_ME} };
+  enum { Now, Move, After };
+  static const struct { const char* name; int cmd; int how; } kActs[] = {
+    {"look_up", Listen::CMD_HEAD_UP, Move}, {"look_down", Listen::CMD_HEAD_DOWN, Move}, {"look_left", Listen::CMD_HEAD_LEFT, Move},
+    {"look_right", Listen::CMD_HEAD_RIGHT, Move}, {"look_at_me", Listen::CMD_LOOK_AT_ME, Move},
+    {"take_photo", Listen::CMD_PHOTO, Now}, {"show_last_photo", Listen::CMD_SHOW_PHOTO, Now},
+    {"volume_up", Listen::CMD_LOUDER, Now}, {"volume_down", Listen::CMD_QUIETER, Now},
+    {"mute_local_voice", Listen::CMD_MUTE, Now}, {"unmute_local_voice", Listen::CMD_UNMUTE, Now},
+    {"show_face", Listen::CMD_FACE, Now}, {"show_log", Listen::CMD_LOG, Now}, {"show_help", Listen::CMD_HELP, Now},
+    {"open_camera", Listen::CMD_OPEN_CAMERA, Now}, {"open_recorder", Listen::CMD_OPEN_RECORDER, Now},
+    {"open_archive", Listen::CMD_OPEN_ARCHIVE, Now}, {"open_settings", Listen::CMD_OPEN_SETTINGS, Now},
+    {"open_dance_page", Listen::CMD_OPEN_DANCE, Now},
+    {"start_recording", Listen::CMD_RECORD, After}, {"play_last_recording", Listen::CMD_PLAY, After},
+    {"start_interview", Listen::CMD_INTERVIEW, After}, {"look_around", Listen::CMD_LOOK_AROUND, After},
+    {"dance", Listen::CMD_DANCE, After}, {"go_to_sleep", Listen::CMD_SLEEP, After},
+  };
   Personality::noteActivity();
-  for (auto& mv : kMoves) if (!strcmp(action, mv.name)) {
-    Gimbal::setPowered(true);
-    agentMoveCmd = mv.cmd; agentMoveAt = millis() + 400; agentPowerOffAt = millis() + 2600;
-    Agent::actionResult(id, "done"); return;
+  if (!strcmp(action, "get_time")) {
+    auto dt = Clock::now(); char t[64];
+    snprintf(t, sizeof t, "%04d-%02d-%02d %02d:%02d local time", dt.date.year, dt.date.month, dt.date.date, dt.time.hours, dt.time.minutes);
+    Agent::actionResult(id, t); return;
   }
-  if (!strcmp(action, "take_photo")) { Recorder::grabNow(); faceScreen.setExpression(Expression::Happy, 1500); Agent::actionResult(id, "photo taken and saved"); }
-  else if (!strcmp(action, "volume_up")) { Settings::setVolume(Settings::volume() + 40); Agent::actionResult(id, "volume raised"); }
-  else if (!strcmp(action, "volume_down")) { Settings::setVolume(std::max(90, Settings::volume() - 40)); Agent::actionResult(id, "volume lowered"); }
-  else if (!strcmp(action, "get_time")) {
-    auto dt = Clock::now(); char s[64];
-    snprintf(s, sizeof s, "%04d-%02d-%02d %02d:%02d local time", dt.date.year, dt.date.month, dt.date.date, dt.time.hours, dt.time.minutes);
-    Agent::actionResult(id, s);
+  if (!strcmp(action, "end_conversation")) { agentAfterCmd = -1; Agent::actionResult(id, "will hang up once you have said goodbye"); return; }
+  for (auto& a : kActs) if (!strcmp(action, a.name)) {
+    if (a.how == Move) {
+      Gimbal::setPowered(true);
+      agentMoveCmd = a.cmd; agentMoveAt = millis() + 400; agentPowerOffAt = millis() + 2600;
+      Agent::actionResult(id, "done");
+    } else if (a.how == Now) {
+      handleCommand(a.cmd);
+      Agent::actionResult(id, "done");
+    } else {
+      agentAfterCmd = a.cmd;
+      Agent::actionResult(id, "starting as soon as this conversation ends: say one short goodbye and nothing else");
+    }
+    return;
   }
-  else if (!strcmp(action, "end_conversation")) { agentAfter = 1; Agent::actionResult(id, "will hang up once you have said goodbye"); }
-  else if (!strcmp(action, "go_to_sleep")) { agentAfter = 2; Agent::actionResult(id, "will go to sleep once you have said good night"); }
-  else { LOGF("agent: unknown action %s", action); Agent::actionResult(id, "unknown action", true); }
+  LOGF("agent: unknown action %s", action);
+  Agent::actionResult(id, "unknown action", true);
 }
-
 // Pick one of a few lines so replies do not sound canned.
 static void sayAny(std::initializer_list<const char*> opts) {
   auto it = opts.begin(); std::advance(it, esp_random() % opts.size());
@@ -418,11 +443,14 @@ void loop() {
     { char id[72], action[32]; while (Agent::pollAction(id, sizeof id, action, sizeof action)) agentAction(id, action); }
     if (agentMoveAt && (int32_t)(millis() - agentMoveAt) >= 0) { agentMoveAt = 0; if (agentMoveCmd >= 0) handleCommand(agentMoveCmd); agentMoveCmd = -1; }
     if (agentPowerOffAt && (int32_t)(millis() - agentPowerOffAt) >= 0) { agentPowerOffAt = 0; if (Agent::active()) Gimbal::setPowered(false); }
-    if (agentAfter && Agent::state() == Agent::State::Listening) { int what = agentAfter; agentAfter = 0; Agent::stop(""); if (what == 2) { shell.goTo(0); Personality::sleep(); } }
-    if (!Agent::active()) { agentAfter = 0; agentMoveAt = agentPowerOffAt = 0; }
+    if (agentAfterCmd != -2 && Agent::state() == Agent::State::Listening) { int cmd = agentAfterCmd; agentAfterCmd = -2; Agent::stop(""); if (cmd >= 0) handleCommand(cmd); }
+    if (!Agent::active()) { agentAfterCmd = -2; agentMoveAt = agentPowerOffAt = 0; }
     auto as = Agent::state();
     if (as != was) {
-      if (was != Agent::State::Idle && as == Agent::State::Idle && Agent::lastError()[0]) sayAny({"We got cut off.", "Oh. The line dropped.", "Lost them. It is just me again."});
+      if (was != Agent::State::Idle && as == Agent::State::Idle && Agent::lastError()[0]) {
+        if (Agent::connectedOnce()) sayAny({"We got cut off.", "Oh. The line dropped.", "Lost them. It is just me again."});
+        else { LOGF("agent: no answer, listening locally"); openListening(); }      // never got through: fall back without a fuss
+      }
       was = as;
     } }
   {
@@ -430,7 +458,7 @@ void loop() {
     static bool armed = false;
     if (Listen::cueDue()) { armed = true; faceScreen.setExpression(Expression::Alert, 600); LOGF("listen: speak now"); }
     if (!Listen::isListening()) armed = false;
-    if (Agent::active()) faceScreen.setListening(Agent::state() == Agent::State::Listening ? 2 : (Agent::state() == Agent::State::Connecting ? 1 : 0), Agent::micLevel() * 8.0f);
+    if (Agent::active()) faceScreen.setListening(Agent::waiting() ? 1 : (Agent::state() == Agent::State::Listening ? 2 : 0), Agent::micLevel() * 8.0f);
     else faceScreen.setListening(Listen::isListening() ? (armed ? 2 : 1) : 0, Listen::level() * 8.0f);
     int cmd; auto ev = Listen::poll(cmd);
     if (ev == Listen::Event::Command) { Listen::stop(); handleCommand(cmd); }

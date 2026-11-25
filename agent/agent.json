@@ -1,0 +1,37 @@
+{
+  "name": "Skylar",
+  "first_message": "Hey",
+  "language": "en",
+  "llm": {
+    "llm": "deepseek-v41-flash",
+    "temperature": 0.0,
+    "max_tokens": -1
+  },
+  "voice": {
+    "voice_id": "22N9cF8z0o7y23njdyaY",
+    "model_id": "eleven_v4_turbo",
+    "stability": 0.5,
+    "speed": 1.0,
+    "similarity_boost": 0.75,
+    "agent_output_audio_format": "pcm_16000"
+  },
+  "input": {
+    "user_input_audio_format": "pcm_16000"
+  },
+  "turn": {
+    "turn_timeout": 20.0,
+    "turn_eagerness": "normal",
+    "silence_end_call_timeout": -1.0
+  },
+  "conversation": {
+    "max_duration_seconds": 600,
+    "client_events": [
+      "audio",
+      "interruption",
+      "user_transcript",
+      "agent_response",
+      "agent_response_correction",
+      "agent_chat_response_part"
+    ]
+  }
+}

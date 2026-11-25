@@ -57,6 +57,12 @@ appears, then turns cyan with "speak now" after about a second, once the
 audio front end has a noise baseline. A recognised command lands about three
 seconds after it is spoken.
 
+**Online, attention opens a conversation with the voice agent instead** (section
+10). The bar reads "hang on a sec ..." while it connects and while the agent
+is working on a reply, and "speak now" when it is the person's turn. The
+conversation closes itself after 15 seconds of listening with nobody
+speaking. If the agent cannot be reached, the local window opens as above.
+
 Attention also: wakes Skylar if asleep (and only wakes it), ends a dance
 after its first five seconds, and stops a recording after its first two
 seconds (on any screen, since the microphone is busy and cannot hear "stop").
@@ -205,12 +211,13 @@ microphone and speaker cannot run together on this board.
    the Face screen's talk button starts a conversation and ends it; a tap
    on the head or face cuts the agent's reply short. The agent, its voice
    and its prompt are set up on the ElevenLabs side; the card holds only
-   the agent id and key. The agent can
-   ask Skylar to do things through one client tool, `skylar_action`, with a
-   string parameter `action`: `look_up`, `look_down`, `look_left`,
-   `look_right`, `look_at_me`, `take_photo`, `volume_up`, `volume_down`,
-   `get_time`, `go_to_sleep`, `end_conversation`. The tool has to be added
-   to the agent on the ElevenLabs side, set to wait for a response.
+   the agent id and key. Every local
+   voice command is also an action the agent can ask for, through one
+   client tool, `skylar_action`; actions that need the audio path or the
+   servos for a while (record, play back, interview, dance, look around,
+   sleep) run as soon as the agent has said goodbye. The agent's prompt,
+   settings and tool live in `agent/` and are deployed with
+   `scripts/agent.ps1`, which takes the action list from the firmware.
    Still to do: a voice command to start it, the
    head and face reacting during a conversation, OpenAI, and more internal
    RAM headroom (16 KB at the low point).
