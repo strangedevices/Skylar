@@ -22,6 +22,7 @@
 #include "screens/NetworkScreen.h"
 #include "core/Net.h"
 #include "core/Agent.h"
+#include "core/VoiceCache.h"
 #include "core/Settings.h"
 #include "core/Interview.h"
 #include "core/MoveSense.h"
@@ -66,7 +67,7 @@ static void speakTime() {
     int h = dt.time.hours % 12; if (h == 0) h = 12;
     snprintf(s, sizeof s, "It is %d %02d %s.", h, dt.time.minutes, dt.time.hours < 12 ? "A M" : "P M");
   }
-  Speech::say(s);
+  Speech::say(s, false);                    // changes every minute: always the local voice
 }
 
 // Every attention source comes through here. A dance in progress is stopped by
@@ -167,6 +168,7 @@ static void agentAction(const char* id, const char* action) {
 }
 // Pick one of a few lines so replies do not sound canned.
 static void sayAny(std::initializer_list<const char*> opts) {
+  for (auto o : opts) VoiceCache::want(o);         // all the variants, so the ones not picked get cached too
   auto it = opts.begin(); std::advance(it, esp_random() % opts.size());
   Speech::say(*it);
 }
@@ -263,6 +265,7 @@ void setup() {
   Recorder::begin();
   LOGF("mic: magnification %d, spk rate %lu", (int)M5.Mic.config().magnification, (unsigned long)M5.Speaker.config().sample_rate);
   Camera::begin();
+  VoiceCache::begin();
   Speech::begin();
   Proximity::begin();
   Personality::begin(&faceScreen);
@@ -324,6 +327,7 @@ static void serialConsole() {
              Proximity::attentionAt(), Proximity::ambient(), Gimbal::yaw(), Gimbal::pitch(), Gimbal::pitchHome(), Settings::volume(), Settings::micGain());
         LOGF("status: net %s %s, ip %s, rssi %d, internal RAM free %u KB (before radio %u KB, min ever %u KB)", Net::stateName(), Net::ssidPlain(), Net::ip().c_str(), Net::rssi(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalFreeBefore() / 1024), (unsigned)(Net::internalMinEver() / 1024));
         LOGF("status: agent %s (%s)%s%s", Agent::stateName(), Agent::configured() ? (config.elevenApiKey.length() ? "id and key in config" : "id in config, no key") : "not configured", Agent::lastError()[0] ? ", last ended: " : "", Agent::lastError());
+        LOGF("status: voice %s", VoiceCache::statusText());
         Log::printStats();
         break;
       }
@@ -331,7 +335,7 @@ static void serialConsole() {
       case 'g': toggleTalk(); break;                                                       // start or end a conversation with the online agent (uses paid minutes)
       case 'K': openListening(); break;
       case 'P': { String v = arg(); if (v.length()) { Settings::setVoicePitch(v.toInt()); LOGF("voice pitch %d", Settings::voicePitch()); } break; }   // P:<50..200>
-      case 'Y': { String v = arg(); if (v.length()) Speech::say(v.c_str()); break; }                                                                  // Y:<text> say it
+      case 'Y': { String v = arg(); if (v.length()) Speech::say(v.c_str(), false); break; }                                                                  // Y:<text> say it
       case 'H': { String v = arg(); if (v.length()) handleCommand(v.toInt()); break; }      // inject a voice command by id
       case 'n': shell.next(); break;
       case 'p': shell.prev(); break;
@@ -425,6 +429,9 @@ void loop() {
   Interview::update(now);
   Settings::update(now);
   Net::update(now);
+  VoiceCache::update(now);
+  VoiceCache::setAllowed(Net::online() && !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle &&
+                         !Interview::active() && !Camera::isLive() && !Personality::asleep());
   shell.setTier(Net::online() ? Tier::Online : Tier::Local);
   if (danceScreen.takeStart()) { shell.goTo(0); Dance::start(); }
   { auto ps = Personality::state();

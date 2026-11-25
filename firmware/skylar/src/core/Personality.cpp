@@ -6,6 +6,7 @@
 #include "Proximity.h"
 #include "Config.h"
 #include "Agent.h"
+#include "VoiceCache.h"
 #include "Speech.h"
 #include "Camera.h"
 #include <SD.h>
@@ -123,7 +124,11 @@ void pickTarget() {
 }
 }  // namespace
 
-void Personality::begin(FaceScreen* f) { face = f; lastActivity = stateSince = millis(); for (auto& s : sector) s = -1; }
+void Personality::begin(FaceScreen* f) {
+  face = f; lastActivity = stateSince = millis(); for (auto& s : sector) s = -1;
+  for (Lines* l : {&lNotice, &lLook, &lNoCommand, &lDrowsy, &lWake, &lMuse, &lPowerOn, &lPowerOff, &lLowBat, &lBoot, &lSleep, &lLookOk, &lMoved, &lTurned})
+    for (int i = 0; i < l->n; ++i) VoiceCache::want(l->v[i]);
+}
 void Personality::noteActivity() { activity = true; }
 State Personality::state() { return st; }
 const char* Personality::stateName() {

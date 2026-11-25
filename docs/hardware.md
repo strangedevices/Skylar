@@ -424,3 +424,19 @@ captured windows with `R:` against edited phrase lists (`C:`) and thresholds
 - Local actions: the agent calls a client tool named `skylar_action` with one
   string parameter `action`. Head moves switch servo power on for about two
   seconds, then off again.
+
+## Voice cache, 26 Nov 2026 (`core/VoiceCache`)
+- Fixed phrases are fetched from ElevenLabs text-to-speech
+  (`POST /v1/text-to-speech/{voice_id}?output_format=pcm_16000`, raw 16-bit
+  mono) in the agent's own voice and model, read once per boot from the
+  agent's settings, and kept as `/skylar/voice/<hash>.pcm`. About 3 s per
+  phrase; 59 phrases filled in three and a half minutes.
+- Speech plays the file when there is one: first audio after 0.15 s, where
+  the local engine takes about 1 s. Lines built on the fly (the time) stay
+  with the local engine.
+- A fetch holds a TLS session, so internal RAM drops to about 22 KB while
+  one is in flight. Fetching stops the moment anything else wants the audio
+  path or a conversation starts, and the agent waits for the cache's
+  connection to close before opening its own.
+- The fetch task only fills a PSRAM buffer; the main loop writes the card
+  in 16 KB slices.

@@ -6,6 +6,8 @@
 #include "Listen.h"
 #include "Settings.h"
 #include "Agent.h"
+#include "VoiceCache.h"
+#include <SD.h>
 
 namespace {
 constexpr int kRate = 16000;
@@ -27,6 +29,27 @@ bool muted = false;
 volatile bool discard = false;                     // set by stop(): ignore samples until the engine goes idle
 
 size_t available() { return (head + kRingSamples - tail) % kRingSamples; }
+
+// Cached phrases (VoiceCache): raw 16 kHz files fed into the same ring from
+// the main loop. Only while the Pico engine is idle, so the ring has one writer.
+File cur;
+char fq[4][48];
+int fqHead = 0, fqCount = 0;
+bool filesPending() { return cur || fqCount > 0; }
+void dropFiles() { if (cur) cur.close(); fqCount = 0; }
+void feedFiles() {
+  if (!cur && fqCount > 0) { cur = SD.open(fq[fqHead], FILE_READ); fqHead = (fqHead + 1) % 4; --fqCount; }
+  if (!cur) return;
+  static int16_t tmp[2048];
+  for (int pass = 0; pass < 2; ++pass) {
+    size_t space = kRingSamples - 1 - available();
+    size_t n = std::min<size_t>(std::min<size_t>(2048, space), cur.available() / 2);
+    if (n == 0) break;
+    cur.read((uint8_t*)tmp, n * 2);
+    for (size_t i = 0; i < n; ++i) { ring[head] = tmp[i]; head = (head + 1) % kRingSamples; }
+  }
+  if (cur.available() < 2) cur.close();
+}
 
 void onSamples(int16_t* buf, unsigned count) {
   if (discard) return;
@@ -53,10 +76,21 @@ void Speech::begin() {
   LOGF("speech: pico %s in %lu ms, %u KB PSRAM", ready ? "ready" : "FAILED", millis() - t0, (unsigned)((before - ESP.getFreePsram()) / 1024));
 }
 
-bool Speech::say(const char* text) {
+bool Speech::say(const char* text, bool fixed) {
   if (!ready || muted) return false;
   if (Agent::active()) return false;               // the online agent has the audio path
   if (Recorder::state() == Recorder::State::Recording) { LOGF("speech: refused, recording"); return false; }
+  if (fixed) {
+    VoiceCache::want(text);
+    char path[48];
+    if (engineIdle && utteranceDone && fqCount < 4 && VoiceCache::find(text, path, sizeof path)) {
+      strcpy(fq[(fqHead + fqCount) % 4], path); ++fqCount;
+      sayAt = millis(); firstAudioLogged = false;
+      LOGF("speech: say \"%s\" (agent voice)", text);
+      return true;
+    }
+  }
+  dropFiles();                                     // the local engine is about to write the ring
   sayAt = millis(); firstAudioLogged = false; utteranceDone = false;
   // Pico understands inline pitch mark-up; the setting shifts the whole voice.
   int pitch = Settings::voicePitch();
@@ -72,6 +106,7 @@ bool Speech::say(const char* text) {
 }
 
 void Speech::stop() {
+  dropFiles();
   tail = head; discard = !engineIdle; utteranceDone = true;   // drop what the engine is still producing
   M5.Speaker.stop();
   playing = false; lvl = 0;
@@ -81,14 +116,15 @@ void Speech::setVolume(int v) { Settings::setVolume(v); }
 void Speech::setMuted(bool m) { if (m && !muted) { muted = true; stop(); LOGF("speech: muted"); } else if (!m && muted) { muted = false; LOGF("speech: unmuted"); } }
 bool Speech::isMuted() { return muted; }
 int Speech::volumeNow() { return Settings::volume(); }
-bool Speech::isSpeaking() { return playing || available() > 0 || !utteranceDone; }
+bool Speech::isSpeaking() { return playing || available() > 0 || !utteranceDone || filesPending(); }
 float Speech::level() { return lvl; }
 uint32_t Speech::lastFirstAudioMs() { return firstAudioMs; }
 
 void Speech::update(uint32_t now) {
+  if (filesPending() && Recorder::state() != Recorder::State::Recording) feedFiles();
   size_t avail = available();
   if (!playing) {
-    if (avail >= kPreroll || (avail > 0 && utteranceDone)) {
+    if (avail >= kPreroll || (avail > 0 && utteranceDone && !filesPending())) {
       if (Recorder::state() == Recorder::State::Recording) return;   // mic owns the path
       Listen::stop();
       M5.Speaker.begin();
@@ -108,5 +144,5 @@ void Speech::update(uint32_t now) {
     chunkIdx ^= 1;
     avail = available();
   }
-  if (avail == 0 && utteranceDone && !M5.Speaker.isPlaying(0)) { playing = false; lvl = 0; }
+  if (avail == 0 && utteranceDone && !filesPending() && !M5.Speaker.isPlaying(0)) { playing = false; lvl = 0; }
 }

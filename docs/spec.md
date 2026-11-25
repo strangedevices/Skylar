@@ -168,6 +168,7 @@ For two people facing each other across Skylar.
   images/                          img_*.jpg (snaps), look_*.jpg (look-around)
   log/YYYY-MM-DD.txt               activity log
   listen/win-NNN.wav               listening windows, only when capture is switched on
+  voice/<hash>.pcm                 fixed phrases in the agent's voice (fetched when online)
 ```
 
 Volume, microphone gain, dance settings and the resting pitch live in the
@@ -184,7 +185,8 @@ partition (`partitions_skylar.csv`); no OTA.
 |---|---|
 | Personality | the state machine, remarks, sleep, look-around |
 | Listen, `sr/sky_sr` | listening windows and MultiNet (a patched copy of the Arduino ESP_SR layer) |
-| Speech | Pico text-to-speech with a pre-roll buffer |
+| Speech | Pico text-to-speech with a pre-roll buffer; plays a cached phrase when there is one |
+| VoiceCache | fixed phrases in the agent's voice, fetched when online and idle, kept on the card |
 | Recorder, Interview, Camera, Archive, Sound | capture, the interview sequence, stills, the card index, the shutter click |
 | Gimbal, MoveSense, Proximity, TopSensor, Leds | motion, IMU, proximity, the head touch sensor, body LEDs |
 | Dance | the dance |

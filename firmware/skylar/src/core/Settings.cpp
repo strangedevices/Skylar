@@ -5,7 +5,7 @@
 
 namespace {
 Preferences prefs;
-int vol = 230, gain = 4, dSpeed = 1, pitch = 145; bool dShouts = true;
+int vol = 230, gain = 4, dSpeed = 1, pitch = 150; bool dShouts = true;
 bool dirty = false; uint32_t changedAt = 0;
 void touch() { dirty = true; changedAt = millis(); }
 int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -17,7 +17,7 @@ void Settings::begin() {
   gain = clampi(prefs.getInt("micGain", 4), 1, 8);
   dSpeed = clampi(prefs.getInt("danceSpeed", 1), 0, 2);
   dShouts = prefs.getBool("danceShouts", true);
-  pitch = clampi(prefs.getInt("voicePitch", 145), 50, 200);
+  pitch = clampi(prefs.getInt("voicePitch", 150), 50, 200);
   M5.Speaker.setVolume(vol);
   LOGF("settings: volume %d, mic gain %d, dance speed %d", vol, gain, dSpeed);
 }

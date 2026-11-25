@@ -16,6 +16,7 @@
 #include "Speech.h"
 #include "Recorder.h"
 #include "Settings.h"
+#include "VoiceCache.h"
 
 namespace {
 using Agent::State;
@@ -258,6 +259,7 @@ String signedPath() {
 }
 
 void agentTask(void*) {
+  for (int i = 0; i < 60 && VoiceCache::fetching(); ++i) vTaskDelay(pdMS_TO_TICKS(50));   // one secure connection at a time
   String path;
   if (config.elevenApiKey.length()) path = signedPath();
   if (!path.length()) {
@@ -375,6 +377,7 @@ bool Agent::start(bool window) {
     for (auto& b : playBuf) b = (int16_t*)heap_caps_malloc(kPlayChunk * sizeof(int16_t), MALLOC_CAP_SPIRAM);
   }
   if (!down || !msg || !playBuf[1]) { strcpy(err, "out of memory"); LOGF("agent: %s", err); return false; }
+  VoiceCache::setAllowed(false);
   Listen::stop();
   Speech::stop();
   Gimbal::setPowered(false);                       // servo supply chirps into the mics
