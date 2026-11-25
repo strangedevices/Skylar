@@ -24,6 +24,7 @@ bool Config::load() {
   volume = doc["audio"]["volume"] | 96;
   brightness = doc["display"]["brightness"] | 128;
   pitchHome = doc["gimbal"]["pitch_home"] | 45;
+  timezone = doc["timezone"] | "AEST-10AEDT,M10.1.0,M4.1.0/3";
   loaded = true;
   return true;
 }

@@ -14,6 +14,7 @@ struct Config {
   int volume = 160;       // 0..255, general (tones); speech and playback set their own
   int brightness = 128;   // 0..255
   int pitchHome = 45;     // degrees
+  String timezone = "AEST-10AEDT,M10.1.0,M4.1.0/3";   // POSIX TZ; default Sydney
 
   bool loaded = false;    // true when /skylar.json parsed
   String error;           // parse problem, if any

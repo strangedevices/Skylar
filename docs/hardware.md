@@ -325,3 +325,27 @@ captured windows with `R:` against edited phrase lists (`C:`) and thresholds
 - Pressing an on-screen button shakes the robot enough to count as "moved",
   which woke Skylar the instant the sleep button put it to sleep. Wake
   triggers are ignored for four seconds after falling asleep.
+
+## Wi-Fi, 25 Nov 2026
+- The Wi-Fi stack adds about 620 KB to the app (4.06 to 4.68 MB). The app
+  partition is now 10 MB (`partitions_skylar.csv`), leaving room for TLS,
+  the voice agent and, later, vision. The speech model partition is unmoved.
+- **Internal RAM: 211 KB free before the radio starts, 90 KB after joining a
+  network.** This is the tight resource from here on. A TLS session wants
+  roughly 40-50 KB of it. The vision models' ~150 KB dip while loading will
+  not fit beside an active radio.
+- Speech recognition, Pico speech, recording, the camera and the display all
+  keep working while connected.
+- Phone hotspot names carry a typographic apostrophe (U+2019, three bytes in
+  UTF-8). A config typed with a plain apostrophe never matched. Names are
+  compared with apostrophes and surrounding spaces normalised, and the
+  network is joined by the name as broadcast. When nothing matches, the log
+  lists what was in range and what was wanted, with lengths.
+- Only 2.4 GHz networks are visible to the ESP32-S3. An iPhone hotspot needs
+  "Maximise Compatibility" switched on.
+- All network work (scan, join, DNS, NTP) runs in its own task. Log lines
+  from other tasks are queued and written by the main loop, and the RTC is
+  written from the main loop, because the SD card shares the display's SPI
+  bus and the RTC shares the main loop's I2C bus.
+- "Online" means the network has an address and a DNS lookup answers,
+  rechecked every 30 s. A failed join backs off 15 s, 30 s, 60 s, 2 min.

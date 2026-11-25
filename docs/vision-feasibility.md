@@ -113,6 +113,16 @@ for the camera, proximity to hand over to the close-range reactions that
 already exist. To be built after Wi-Fi, once the internal RAM left over is
 known.
 
+## Update after Wi-Fi (25 Nov 2026)
+
+With the radio up Skylar has about 90 KB of internal RAM free (211 KB before
+it starts). The vision models dip about 150 KB of internal RAM while loading,
+so a model cannot be loaded while the network is connected. Options when
+this is built: load the face model once at boot before the radio starts and
+keep it loaded (20-40 KB steady), or drop the radio for the glance. Loading
+at boot is the obvious first thing to try. The enlarged 10 MB app slot now
+has room for ESP-DL's 1.9 MB.
+
 ## Reproducing
 
 ```

@@ -13,7 +13,7 @@ engineering choices are in [hardware.md](hardware.md).
 
 | Tier | Available when | Brings | Status |
 |---|---|---|---|
-| Local | always | state-machine personality, voice commands, local speech, recorder, interview, camera, archive, gimbal behaviours, proximity | built |
+| Local | always (red border) | state-machine personality, voice commands, local speech, recorder, interview, camera, archive, gimbal behaviours, proximity | built |
 | Tethered | USB host program or LAN backend reachable | LLM conversation, STT, better TTS, image captioning through the host's keys | planned |
 | Online | Wi-Fi with internet and keys in config | ElevenLabs or OpenAI voice agent, transcription, cloud vision, captions for the archive | planned |
 
@@ -36,7 +36,7 @@ belong to the current screen.
 | 4 | Dance | Start and stop a dance by touch; speed slow/normal/fast; voice on/off |
 | 5 | Camera | Live view at 10 fps, shutter (button or tap), live/pause |
 | 6 | Archive | Browse images and recording sessions newest first; play; delete with a second press |
-| 7 | Network | Placeholder for Wi-Fi, API keys and transcription |
+| 7 | Network | Wi-Fi state, network joined, signal, address, clock source, tier; Wi-Fi on/off. Networks and keys come from `/skylar.json` |
 | 8 | Settings | Volume slider, microphone gain slider, clock setter, battery state |
 | 9 | Help | Scrollable summary of touch, voice and behaviours |
 | 10 | Log | Scrolling activity log, also written daily to the card |
@@ -171,7 +171,7 @@ ESP32's flash, not on the card. The card is FAT32 and readable on a PC.
 
 PlatformIO, Arduino core 3.3 (espressif32 8.x), `M5StackChan` BSP on
 `M5Unified` / `M5GFX`, ArduinoJson, ESP-SR MultiNet from the core, SVOX Pico
-via `lib/picotts` (the esp-picotts submodule). One 5 MB app slot and a model
+via `lib/picotts` (the esp-picotts submodule). One 10 MB app slot and a model
 partition (`partitions_skylar.csv`); no OTA.
 
 | Module (`src/core`) | Role |
@@ -182,6 +182,7 @@ partition (`partitions_skylar.csv`); no OTA.
 | Recorder, Interview, Camera, Archive, Sound | capture, the interview sequence, stills, the card index, the shutter click |
 | Gimbal, MoveSense, Proximity, TopSensor, Leds | motion, IMU, proximity, the head touch sensor, body LEDs |
 | Dance | the dance |
+| Net | Wi-Fi from the config, NTP, the online tier; runs in its own task |
 | Settings, Config, Clock, Log | flash preferences, `/skylar.json`, validated RTC, activity log |
 
 `src/ui` holds the shell (border, columns, screen chain, touch routing) and
@@ -190,8 +191,10 @@ microphone and speaker cannot run together on this board.
 
 ## 10. Next: fall-forward
 
-1. **Network page**: Wi-Fi from `/skylar.json`, connection state, border
-   colour by tier, clock from NTP.
+1. **Network page**: done 25 Nov. Wi-Fi joins the first network from
+   `/skylar.json` that is in range, the border turns green when the
+   internet answers, and the clock is set from the network (timezone from
+   the config, Sydney by default).
 2. **Online voice agent**: ElevenLabs Conversational AI and the OpenAI
    Realtime API, chosen in settings. The half-duplex audio path means
    either turn-taking or a custom single-port full-duplex I2S driver for the

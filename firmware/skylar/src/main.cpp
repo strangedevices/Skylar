@@ -12,7 +12,6 @@
 #include "ui/Shell.h"
 #include "screens/FaceScreen.h"
 #include "screens/LogScreen.h"
-#include "screens/StubScreen.h"
 #include "screens/RecorderScreen.h"
 #include "screens/CameraScreen.h"
 #include "screens/ArchiveScreen.h"
@@ -20,6 +19,8 @@
 #include "screens/InterviewScreen.h"
 #include "screens/SettingsScreen.h"
 #include "screens/DanceScreen.h"
+#include "screens/NetworkScreen.h"
+#include "core/Net.h"
 #include "core/Settings.h"
 #include "core/Interview.h"
 #include "core/MoveSense.h"
@@ -39,7 +40,7 @@ static LogScreen logScreen;
 static RecorderScreen recorderScreen;
 static CameraScreen cameraScreen;
 static ArchiveScreen archiveScreen;
-static StubScreen transcribeScreen("Network", "wifi, API keys, transcribe: soon");
+static NetworkScreen networkScreen;
 static SettingsScreen settingsScreen;
 static DanceScreen danceScreen;
 static HelpScreen helpScreen;
@@ -193,6 +194,7 @@ void setup() {
   Speech::begin();
   Proximity::begin();
   Personality::begin(&faceScreen);
+  Net::begin();                         // Wi-Fi from the card's config, in the background
   Leds::begin();
   MoveSense::begin();
   Dance::begin(&faceScreen);
@@ -205,7 +207,7 @@ void setup() {
   shell.addScreen(&danceScreen);
   shell.addScreen(&cameraScreen);
   shell.addScreen(&archiveScreen);
-  shell.addScreen(&transcribeScreen);
+  shell.addScreen(&networkScreen);
   shell.addScreen(&settingsScreen);
   shell.addScreen(&helpScreen);
   shell.addScreen(&logScreen);
@@ -248,6 +250,7 @@ static void serialConsole() {
              ck.time.hours, ck.time.minutes, ck.time.seconds, (int)Clock::isSet(), (unsigned long)Clock::rejected(), M5.Power.getBatteryLevel(), (int)Personality::onUsbPower(), (unsigned)(ESP.getFreePsram() / 1024));
         LOGF("status: prox %d (baseline %d, level %.2f, attention +%d), light %d, yaw %d pitch %d (rest %d), volume %d, mic gain %d", Proximity::raw(), Proximity::base(), Proximity::level(),
              Proximity::attentionAt(), Proximity::ambient(), Gimbal::yaw(), Gimbal::pitch(), Gimbal::pitchHome(), Settings::volume(), Settings::micGain());
+        LOGF("status: net %s %s, ip %s, rssi %d, internal RAM free %u KB (before radio %u KB, min ever %u KB)", Net::stateName(), Net::ssidPlain(), Net::ip().c_str(), Net::rssi(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalFreeBefore() / 1024), (unsigned)(Net::internalMinEver() / 1024));
         Log::printStats();
         break;
       }
@@ -344,6 +347,8 @@ void loop() {
   Dance::update(now);
   Interview::update(now);
   Settings::update(now);
+  Net::update(now);
+  shell.setTier(Net::online() ? Tier::Online : Tier::Local);
   if (danceScreen.takeStart()) { shell.goTo(0); Dance::start(); }
   { auto ps = Personality::state();
     Gimbal::update(now, (ps == Personality::State::Idle || ps == Personality::State::Attentive) && !Dance::active() && !Interview::active()); }

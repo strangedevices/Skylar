@@ -1,5 +1,6 @@
 {
   "device_name": "Skylar",
+  "timezone": "AEST-10AEDT,M10.1.0,M4.1.0/3",
   "wifi": [
     { "ssid": "my-phone-hotspot", "pass": "change-me" },
     { "ssid": "home", "pass": "change-me" }
