@@ -21,6 +21,7 @@
 #include "screens/DanceScreen.h"
 #include "screens/NetworkScreen.h"
 #include "core/Net.h"
+#include "core/Agent.h"
 #include "core/Settings.h"
 #include "core/Interview.h"
 #include "core/MoveSense.h"
@@ -50,11 +51,12 @@ static uint32_t listenUntil = 0;
 static uint32_t listenPendingAt = 0;
 
 static void openListening() {
-  if (Recorder::state() != Recorder::State::Idle || Speech::isSpeaking()) return;
+  if (Recorder::state() != Recorder::State::Idle || Speech::isSpeaking() || Agent::active()) return;
   if (Listen::start()) { listenUntil = millis() + 10000; faceScreen.setExpression(Expression::Curious, 8000); }
 }
 
 static void sayAny(std::initializer_list<const char*> opts);
+static void handleCommand(int cmd);
 
 static void speakTime() {
   auto dt = Clock::now();
@@ -73,6 +75,8 @@ static void raiseAttention(const char* source) {
   if (Personality::asleep()) { if (Personality::wake()) LOGF("attention (%s) woke Skylar", source); return; }
   // A tap during an interview's set-up moves aborts it.
   if (Interview::sensesSuspended()) return;      // interview countdown: only the on-screen stop button cancels
+  // In a conversation with the online agent a tap cuts its speech short; otherwise it changes nothing.
+  if (Agent::active()) { Personality::noteActivity(); if (Agent::state() == Agent::State::Speaking) Agent::interrupt(); return; }
   // While recording the mic is busy, so a tap on the head or a hand close in stops it.
   if (Recorder::state() == Recorder::State::Recording) {
     if (Recorder::elapsedMs() < 2000) { LOGF("attention (%s) ignored: recording just started", source); return; }
@@ -91,6 +95,49 @@ static void raiseAttention(const char* source) {
   LOGF("attention: %s", source);
   if (Speech::isSpeaking()) Speech::stop();
   faceScreen.attention(); shell.goTo(0); openListening();
+}
+
+// The talk button: start a conversation with the online agent, or end the one in progress.
+static void toggleTalk() {
+  if (Agent::active()) { Agent::stop(""); faceScreen.setExpression(Expression::Happy, 1200); return; }
+  if (Personality::asleep() || Interview::active() || Dance::active()) return;
+  if (Speech::isSpeaking()) Speech::stop();
+  Personality::noteActivity();
+  if (Agent::start()) { shell.goTo(0); faceScreen.setExpression(Expression::Thinking, 4000); return; }
+  faceScreen.setExpression(Expression::Thinking, 2000);
+  if (!Agent::configured()) sayAny({"I have nobody to call. Put an agent in my config file.", "No agent set up yet."});
+  else if (!Net::online()) sayAny({"I am not online right now.", "No internet, so it is just me.", "I cannot reach anyone at the moment."});
+  else sayAny({"Not just now.", "Give me a moment first."});
+}
+
+// Local actions asked for by the online agent. Head moves need servo power,
+// which is off during a conversation (it chirps into the microphones): it is
+// switched on for the move and off again a couple of seconds later.
+static int agentMoveCmd = -1;
+static uint32_t agentMoveAt = 0, agentPowerOffAt = 0;
+static int agentAfter = 0;                 // when the agent has finished speaking: 1 = end the conversation, 2 = and sleep
+
+static void agentAction(const char* id, const char* action) {
+  static const struct { const char* name; int cmd; } kMoves[] = {
+    {"look_up", Listen::CMD_HEAD_UP}, {"look_down", Listen::CMD_HEAD_DOWN}, {"look_left", Listen::CMD_HEAD_LEFT},
+    {"look_right", Listen::CMD_HEAD_RIGHT}, {"look_at_me", Listen::CMD_LOOK_AT_ME} };
+  Personality::noteActivity();
+  for (auto& mv : kMoves) if (!strcmp(action, mv.name)) {
+    Gimbal::setPowered(true);
+    agentMoveCmd = mv.cmd; agentMoveAt = millis() + 400; agentPowerOffAt = millis() + 2600;
+    Agent::actionResult(id, "done"); return;
+  }
+  if (!strcmp(action, "take_photo")) { Recorder::grabNow(); faceScreen.setExpression(Expression::Happy, 1500); Agent::actionResult(id, "photo taken and saved"); }
+  else if (!strcmp(action, "volume_up")) { Settings::setVolume(Settings::volume() + 40); Agent::actionResult(id, "volume raised"); }
+  else if (!strcmp(action, "volume_down")) { Settings::setVolume(std::max(90, Settings::volume() - 40)); Agent::actionResult(id, "volume lowered"); }
+  else if (!strcmp(action, "get_time")) {
+    auto dt = Clock::now(); char s[64];
+    snprintf(s, sizeof s, "%04d-%02d-%02d %02d:%02d local time", dt.date.year, dt.date.month, dt.date.date, dt.time.hours, dt.time.minutes);
+    Agent::actionResult(id, s);
+  }
+  else if (!strcmp(action, "end_conversation")) { agentAfter = 1; Agent::actionResult(id, "will hang up once you have said goodbye"); }
+  else if (!strcmp(action, "go_to_sleep")) { agentAfter = 2; Agent::actionResult(id, "will go to sleep once you have said good night"); }
+  else { LOGF("agent: unknown action %s", action); Agent::actionResult(id, "unknown action", true); }
 }
 
 // Pick one of a few lines so replies do not sound canned.
@@ -242,7 +289,7 @@ static void serialConsole() {
     char ch = (char)Serial.read();
     auto arg = [&]() { String v; if (Serial.peek() == ':') { Serial.read(); v = Serial.readStringUntil('\n'); v.trim(); } return v; };
     switch (ch) {
-      case '?': Serial.println("r log | q status | a attention | K listen | H:<id> command | n p screens | j look | ! dance | f profiler | t sr trace | x zone trace | Z capture windows | R:<wav> replay | C:<id>:<phrase> C:clear C:apply C:defaults | T:<thr> | A:<n> N:<n> prox | X:<path> dump | D list card"); break;
+      case '?': Serial.println("r log | q status | a attention | g talk to the agent | K listen | P:<pitch> Y:<text> say | H:<id> command | n p screens | j look | ! dance | f profiler | t sr trace | x zone trace | Z capture windows | R:<wav> replay | C:<id>:<phrase> C:clear C:apply C:defaults | T:<thr> | A:<n> N:<n> prox | X:<path> dump | D list card"); break;
       case 'r': Serial.println("--- log dump ---"); for (int i = 0; i < Log::count(); ++i) Serial.println(Log::line(i)); Serial.println("--- end ---"); break;
       case 'q': {
         auto ck = Clock::now();
@@ -251,11 +298,15 @@ static void serialConsole() {
         LOGF("status: prox %d (baseline %d, level %.2f, attention +%d), light %d, yaw %d pitch %d (rest %d), volume %d, mic gain %d", Proximity::raw(), Proximity::base(), Proximity::level(),
              Proximity::attentionAt(), Proximity::ambient(), Gimbal::yaw(), Gimbal::pitch(), Gimbal::pitchHome(), Settings::volume(), Settings::micGain());
         LOGF("status: net %s %s, ip %s, rssi %d, internal RAM free %u KB (before radio %u KB, min ever %u KB)", Net::stateName(), Net::ssidPlain(), Net::ip().c_str(), Net::rssi(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalFreeBefore() / 1024), (unsigned)(Net::internalMinEver() / 1024));
+        LOGF("status: agent %s (%s)%s%s", Agent::stateName(), Agent::configured() ? (config.elevenApiKey.length() ? "id and key in config" : "id in config, no key") : "not configured", Agent::lastError()[0] ? ", last ended: " : "", Agent::lastError());
         Log::printStats();
         break;
       }
       case 'a': Personality::noteActivity(); raiseAttention("serial"); break;
+      case 'g': toggleTalk(); break;                                                       // start or end a conversation with the online agent (uses paid minutes)
       case 'K': openListening(); break;
+      case 'P': { String v = arg(); if (v.length()) { Settings::setVoicePitch(v.toInt()); LOGF("voice pitch %d", Settings::voicePitch()); } break; }   // P:<50..200>
+      case 'Y': { String v = arg(); if (v.length()) Speech::say(v.c_str()); break; }                                                                  // Y:<text> say it
       case 'H': { String v = arg(); if (v.length()) handleCommand(v.toInt()); break; }      // inject a voice command by id
       case 'n': shell.next(); break;
       case 'p': shell.prev(); break;
@@ -338,8 +389,9 @@ void loop() {
     if (mv == MoveSense::Event::Moved) Personality::moved();
     else if (mv == MoveSense::Event::Turned) Personality::turned(deg); }
   if (faceScreen.takeCentreTap()) raiseAttention("face tap");
-  if (faceScreen.takeSleepRequest()) Personality::sleep();
+  if (faceScreen.takeSleepRequest()) { if (Agent::active()) Agent::stop("going to sleep"); Personality::sleep(); }
   if (faceScreen.takeSnapRequest()) Recorder::grabNow();
+  if (faceScreen.takeTalkRequest()) toggleTalk();
   if (M5.Touch.getCount() > 0) { if (Personality::asleep()) raiseAttention("touch"); else Personality::noteActivity(); }
   profAdd(1, t0);
 
@@ -361,12 +413,25 @@ void loop() {
   Camera::update(now);
   Log::update(now);
   Speech::update(now);
+  { static Agent::State was = Agent::State::Idle;
+    Agent::update(now);
+    { char id[72], action[32]; while (Agent::pollAction(id, sizeof id, action, sizeof action)) agentAction(id, action); }
+    if (agentMoveAt && (int32_t)(millis() - agentMoveAt) >= 0) { agentMoveAt = 0; if (agentMoveCmd >= 0) handleCommand(agentMoveCmd); agentMoveCmd = -1; }
+    if (agentPowerOffAt && (int32_t)(millis() - agentPowerOffAt) >= 0) { agentPowerOffAt = 0; if (Agent::active()) Gimbal::setPowered(false); }
+    if (agentAfter && Agent::state() == Agent::State::Listening) { int what = agentAfter; agentAfter = 0; Agent::stop(""); if (what == 2) { shell.goTo(0); Personality::sleep(); } }
+    if (!Agent::active()) { agentAfter = 0; agentMoveAt = agentPowerOffAt = 0; }
+    auto as = Agent::state();
+    if (as != was) {
+      if (was != Agent::State::Idle && as == Agent::State::Idle && Agent::lastError()[0]) sayAny({"We got cut off.", "Oh. The line dropped.", "Lost them. It is just me again."});
+      was = as;
+    } }
   {
     Listen::update(now);
     static bool armed = false;
     if (Listen::cueDue()) { armed = true; faceScreen.setExpression(Expression::Alert, 600); LOGF("listen: speak now"); }
     if (!Listen::isListening()) armed = false;
-    faceScreen.setListening(Listen::isListening() ? (armed ? 2 : 1) : 0, Listen::level() * 8.0f);
+    if (Agent::active()) faceScreen.setListening(Agent::state() == Agent::State::Listening ? 2 : (Agent::state() == Agent::State::Connecting ? 1 : 0), Agent::micLevel() * 8.0f);
+    else faceScreen.setListening(Listen::isListening() ? (armed ? 2 : 1) : 0, Listen::level() * 8.0f);
     int cmd; auto ev = Listen::poll(cmd);
     if (ev == Listen::Event::Command) { Listen::stop(); handleCommand(cmd); }
     else if (ev == Listen::Event::Timeout) { Listen::stop(); LOGF("listen: timeout"); Personality::event(Personality::Event::NoCommand); }
@@ -378,7 +443,7 @@ void loop() {
       if (Listen::isDrained() || now > drainUntil) { Listen::stop(); LOGF("listen: window expired"); Personality::event(Personality::Event::NoCommand); }
     }
   }
-  faceScreen.setSpeaking(Speech::isSpeaking() ? Speech::level() : (Recorder::state() == Recorder::State::Playing ? Recorder::level() : 0));
+  faceScreen.setSpeaking(Agent::active() ? Agent::level() : Speech::isSpeaking() ? Speech::level() : (Recorder::state() == Recorder::State::Playing ? Recorder::level() : 0));
   profAdd(2, t0);
 
   // While listening, recognition needs nearly all of core 1: the UI loop steps
@@ -392,7 +457,7 @@ void loop() {
 
   // Personality: services holding the audio path or the camera count as busy.
   Personality::update(now, shell.current() == &faceScreen,
-                      Listen::isListening() || Recorder::state() != Recorder::State::Idle || Camera::isLive() || Interview::active(), Dance::active());
+                      Listen::isListening() || Recorder::state() != Recorder::State::Idle || Camera::isLive() || Interview::active() || Agent::active(), Dance::active());
   t0 = micros(); shell.update(now); profAdd(3, t0);
 
   static uint32_t lastTick = 0;

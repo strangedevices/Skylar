@@ -5,6 +5,7 @@
 #include "Recorder.h"
 #include "Listen.h"
 #include "Settings.h"
+#include "Agent.h"
 
 namespace {
 constexpr int kRate = 16000;
@@ -54,8 +55,17 @@ void Speech::begin() {
 
 bool Speech::say(const char* text) {
   if (!ready || muted) return false;
+  if (Agent::active()) return false;               // the online agent has the audio path
   if (Recorder::state() == Recorder::State::Recording) { LOGF("speech: refused, recording"); return false; }
   sayAt = millis(); firstAudioLogged = false; utteranceDone = false;
+  // Pico understands inline pitch mark-up; the setting shifts the whole voice.
+  int pitch = Settings::voicePitch();
+  if (pitch != 100) {
+    char buf[240];
+    int n = snprintf(buf, sizeof buf, "<pitch level='%d'>%s</pitch>", pitch, text);
+    if (n > 0 && n < (int)sizeof buf) picotts_add(buf, n + 1);
+    else picotts_add(text, strlen(text) + 1);
+  } else
   picotts_add(text, strlen(text) + 1);             // include the NUL so the engine flushes
   LOGF("speech: say \"%s\"", text);
   return true;

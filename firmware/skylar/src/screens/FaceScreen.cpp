@@ -1,6 +1,7 @@
 #include "FaceScreen.h"
 #include "../core/Log.h"
 #include "../core/Gimbal.h"
+#include "../core/Agent.h"
 #include <math.h>
 
 static constexpr uint16_t kBg = TFT_BLACK;
@@ -33,13 +34,13 @@ static void drawHair(LGFX_Sprite& p) {
 
 ButtonSpec FaceScreen::button(Side side, int idx) const {
   if (side == Side::Left) return idx == 1 ? ButtonSpec{_muted ? "un mute" : "mute"} : ButtonSpec{"sleep"};
-  return idx == 1 ? ButtonSpec{"talk"} : ButtonSpec{"snap"};
+  return idx == 1 ? ButtonSpec{Agent::active() ? "end" : "talk"} : ButtonSpec{"snap"};
 }
 
 void FaceScreen::onButton(Side side, int idx) {
   if (side == Side::Left && idx == 1) { _muted = !_muted; LOGF("face: %s", _muted ? "muted" : "unmuted"); }
   else if (side == Side::Left && idx == 2) _sleepReq = true;
-  else if (side == Side::Right && idx == 1) { setExpression(Expression::Thinking, 2000); LOGF("face: talk needs the online tier"); }
+  else if (side == Side::Right && idx == 1) _talkReq = true;
   else if (side == Side::Right && idx == 2) { setExpression(Expression::Happy, 1500); _snapReq = true; }
 }
 

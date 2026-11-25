@@ -25,6 +25,7 @@ class FaceScreen : public Screen {
   void setMuted(bool m) { _muted = m; }
   bool takeSleepRequest() { bool t = _sleepReq; _sleepReq = false; return t; }   // sleep button
   bool takeSnapRequest() { bool t = _snapReq; _snapReq = false; return t; }      // snap button
+  bool takeTalkRequest() { bool t = _talkReq; _talkReq = false; return t; }      // talk / end button
   bool takeCentreTap() { bool t = _centreTap; _centreTap = false; return t; }   // main turns this into attention
 
  private:
@@ -36,6 +37,6 @@ class FaceScreen : public Screen {
   bool _muted = false;
   uint32_t _lastWander = 0;
   float _interest = 0;
-  bool _centreTap = false, _sleepReq = false, _snapReq = false;
+  bool _centreTap = false, _sleepReq = false, _snapReq = false, _talkReq = false;
   int _listenState = 0; float _listenLevel = 0;
 };

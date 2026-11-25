@@ -14,4 +14,6 @@ int danceSpeed();                  // 0 slow, 1 normal, 2 fast
 void setDanceSpeed(int s);
 bool danceShouts();
 void setDanceShouts(bool on);
+int voicePitch();                  // local voice pitch, 50..200 percent of the Pico voice (100 = as recorded)
+void setVoicePitch(int p);
 }

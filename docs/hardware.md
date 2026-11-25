@@ -299,6 +299,7 @@ keys, or `KEY:argument` ended by a newline. `?` prints this list.
 | `r` | dump the on-device activity log |
 | `q` | status: state, clock, battery, proximity, gimbal, settings, log timings |
 | `a` | raise attention |
+| `g` | start or end a conversation with the online agent (paid minutes) |
 | `K` | open a listening window |
 | `H:<id>` | inject a voice command by id (order of `Listen::Cmd`) |
 | `n` `p` | next / previous screen |
@@ -349,3 +350,77 @@ captured windows with `R:` against edited phrase lists (`C:`) and thresholds
   bus and the RTC shares the main loop's I2C bus.
 - "Online" means the network has an address and a DNS lookup answers,
   rechecked every 30 s. A failed join backs off 15 s, 30 s, 60 s, 2 min.
+
+## Full-duplex audio bench, 25 Nov 2026 (`firmware/bench-duplex`)
+- **Full duplex works when the port is opened once.** I2S port 1 with a TX
+  and an RX channel created together (`i2s_new_channel(&cfg, &tx, &rx)`,
+  standard mode, 16 kHz, 16-bit stereo, MCLK G0 = 256 fs, BCK G34, WS G33,
+  DOUT G13, DIN G14), the ES7210 and AW88298 set up over I2C with
+  M5Unified's register values, `internal_mic` and `internal_spk` false. The
+  mics return a clean signal while the speaker plays. The garbage seen
+  before comes from M5Unified running the mic and speaker as two separate
+  users of the port, not from the hardware.
+- **The speaker is very loud in the mics.** Levels out of 32767, 1 kHz tone,
+  noisier mic:
+
+  | Mic gain | Room noise | Echo, tone at 500 | at 2000 | at 6000 | at 16000 |
+  |---|---|---|---|---|---|
+  | 33 dB (M5Unified's value) | 340 | 12300 | clips | clips | clips |
+  | 15 dB | 43 | 1500 | 4200 | | |
+  | 0 dB | 7.5 | 270 | 760 | 1950 | 3300 (+2000 distortion) |
+
+  At the normal 33 dB gain the mics clip on anything above a whisper from
+  the speaker. Listening during playback needs the gain near 0 dB (ES7210
+  registers 0x43/0x44 = 0x10).
+- **The echo is not linear**: 32 times the drive gives about 14 times the
+  echo, and harmonic distortion reaches half the fundamental at full level.
+- **Speech against echo**: a person speaking at desk distance measured about
+  14 RMS (peaks 105) at 0 dB gain; the echo of a mid-level tone measured
+  1950, with 250-400 of distortion products. The echo is roughly 44 dB above
+  speech, and the part a linear canceller cannot remove is still 25 dB above
+  it. **Voice barge-in is not practical on this hardware.**
+- Consequence for the online voice agent: turn-taking. The uplink is muted
+  (or the mic gain dropped and the audio discarded) while the agent speaks,
+  and a tap or close approach interrupts. A shared duplex port is still
+  worth adopting later because it removes the mic/speaker switch-over, but
+  it means replacing M5.Mic and M5.Speaker throughout, so it is not a
+  prerequisite for the first agent.
+- The amp's enable line is AW9523 (0x58) register 0x02 bit 2. Configure the
+  codecs after the I2S clocks are running.
+
+## Online voice agent, 25 Nov 2026 (`core/Agent`)
+- ElevenLabs agents over a secure WebSocket, using the IDF transports that
+  the Arduino core already bundles (`esp_transport_ssl` + `esp_transport_ws`
+  with the certificate bundle). No extra library. A private agent's signed
+  URL is fetched first with `esp_http_client`.
+- **Internal RAM is the limit.** 85 KB free online, 75 KB once the agent
+  task exists, **27 KB with the TLS socket open, 16 KB at the lowest point
+  of a 30 s conversation.** The core is built with two fixed 16 KB TLS
+  record buffers allocated from internal RAM; that cannot be changed
+  without a custom-built core. It works, but there is no margin: nothing
+  else that needs internal RAM (a second TLS session, a vision model) can
+  run during a conversation. Finding headroom is the next job.
+- `esp_transport_ws_send_raw` masks the payload **in place**. A string
+  constant as the buffer is a write to flash and a crash ("Dbus write to
+  cache rejected"). Every outgoing message is built in RAM.
+- With `propagate_control_frames` false, a WebSocket ping made the next read
+  wait out its whole timeout, stalling the uplink for 2 s and dropping
+  microphone audio. Control frames are now passed up and answered by hand.
+- Audio both ways is `pcm_16000` (the agent's setting; checked from the
+  server's first message). Microphone audio goes up as 64 ms chunks. Agent
+  speech arrives much faster than real time (412 KB in 30 s), so it is
+  decoded straight into a 30 s PSRAM ring, and `user_activity` is sent every
+  2 s while it plays so the server does not think the user has gone quiet.
+- Turn-taking on M5Unified's half-duplex audio: the microphone opens 0.7 s
+  after the last agent audio has played, and closes when the next arrives.
+- Serial `g` starts or ends a conversation (it uses paid minutes).
+- The agent task's 12 KB stack is in PSRAM (`xTaskCreatePinnedToCoreWithCaps`),
+  which lifts the steady figure with the socket open from 27 to 34 KB. A
+  task with a PSRAM stack must never write to flash and cannot delete
+  itself: it suspends and the main loop deletes it.
+- The end of the agent's turn is taken from `is_final` on its last audio
+  message, so the microphone opens about 0.1 s after playback ends, not
+  after a 0.7 s guess.
+- Local actions: the agent calls a client tool named `skylar_action` with one
+  string parameter `action`. Head moves switch servo power on for about two
+  seconds, then off again.

@@ -15,7 +15,7 @@ engineering choices are in [hardware.md](hardware.md).
 |---|---|---|---|
 | Local | always (red border) | state-machine personality, voice commands, local speech, recorder, interview, camera, archive, gimbal behaviours, proximity | built |
 | Tethered | USB host program or LAN backend reachable | LLM conversation, STT, better TTS, image captioning through the host's keys | planned |
-| Online | Wi-Fi with internet and keys in config | ElevenLabs or OpenAI voice agent, transcription, cloud vision, captions for the archive | planned |
+| Online | Wi-Fi with internet and keys in config | ElevenLabs voice agent (built); OpenAI voice agent, transcription, cloud vision, captions for the archive (planned) | started |
 
 The tier will be detected continuously and shown by the border colour: green
 online, amber tethered, red local. Moving between tiers must never interrupt a
@@ -30,7 +30,7 @@ belong to the current screen.
 
 | # | Screen | What it does |
 |---|---|---|
-| 1 | Face (default) | The Oni face: eyes that look and widen, blink, mouth that follows speech, purple hair. Tap the middle for attention; touch elsewhere to turn the head. Buttons: mute, sleep, talk (stub), snap |
+| 1 | Face (default) | The Oni face: eyes that look and widen, blink, mouth that follows speech, purple hair. Tap the middle for attention; touch elsewhere to turn the head. Buttons: mute, sleep, talk (starts or ends a conversation with the online agent), snap |
 | 2 | Recorder | 16 kHz mono WAV to the card, optional image grab every 5/15/60 s, snap, play |
 | 3 | Interview | Guided two-person stereo recording (section 6) |
 | 4 | Dance | Start and stop a dance by touch; speed slow/normal/fast; voice on/off |
@@ -183,6 +183,7 @@ partition (`partitions_skylar.csv`); no OTA.
 | Gimbal, MoveSense, Proximity, TopSensor, Leds | motion, IMU, proximity, the head touch sensor, body LEDs |
 | Dance | the dance |
 | Net | Wi-Fi from the config, NTP, the online tier; runs in its own task |
+| Agent | the online voice agent: secure WebSocket, turn-taking audio |
 | Settings, Config, Clock, Log | flash preferences, `/skylar.json`, validated RTC, activity log |
 
 `src/ui` holds the shell (border, columns, screen chain, touch routing) and
@@ -196,9 +197,23 @@ microphone and speaker cannot run together on this board.
    internet answers, and the clock is set from the network (timezone from
    the config, Sydney by default).
 2. **Online voice agent**: ElevenLabs Conversational AI and the OpenAI
-   Realtime API, chosen in settings. The half-duplex audio path means
-   either turn-taking or a custom single-port full-duplex I2S driver for the
-   ES7210 and AW88298; that is the first thing to bench.
+   Realtime API, chosen in settings. Benched 25 Nov: full duplex is possible
+   with one shared I2S port, but Skylar's own voice is about 44 dB louder in
+   its mics than a person at desk distance, so the agent is **turn-taking**:
+   the microphone is not sent while the agent speaks, and a tap or a close
+   approach interrupts. See hardware.md. **ElevenLabs is built** (25 Nov):
+   the Face screen's talk button starts a conversation and ends it; a tap
+   on the head or face cuts the agent's reply short. The agent, its voice
+   and its prompt are set up on the ElevenLabs side; the card holds only
+   the agent id and key. The agent can
+   ask Skylar to do things through one client tool, `skylar_action`, with a
+   string parameter `action`: `look_up`, `look_down`, `look_left`,
+   `look_right`, `look_at_me`, `take_photo`, `volume_up`, `volume_down`,
+   `get_time`, `go_to_sleep`, `end_conversation`. The tool has to be added
+   to the agent on the ElevenLabs side, set to wait for a response.
+   Still to do: a voice command to start it, the
+   head and face reacting during a conversation, OpenAI, and more internal
+   RAM headroom (16 KB at the low point).
 3. **Transcription** of recordings and interviews, saved beside the audio.
 4. **Tethered mode**: a USB serial link to a host program supplying LLM, STT
    and TTS.
@@ -217,5 +232,4 @@ microphone and speaker cannot run together on this board.
   built-in proximity sensor can see. The driver path is proven; the unit
   tried was damaged.
 - Richer low-battery behaviour.
-- The Face screen's "talk" button is a stub until the online tier exists.
 - NFC, IR and BLE are present in the hardware and unused.

@@ -1,0 +1,28 @@
+// Agent: the online voice agent (ElevenLabs Conversational AI) over a secure
+// WebSocket. Turn-taking, not barge-in: Skylar's own voice is about 44 dB
+// louder in its microphones than a person at desk distance (hardware.md), so
+// the microphone is closed while the agent speaks and a tap interrupts.
+//
+// The network runs in its own task. The microphone, the speaker and every
+// switch between them stay on the main loop, like the rest of Skylar's audio.
+#pragma once
+#include <Arduino.h>
+
+namespace Agent {
+enum class State { Idle, Connecting, Listening, Speaking };
+bool configured();                 // an agent id is in /skylar.json
+bool start();                      // false if offline, unconfigured or the audio path is busy
+void stop(const char* why);        // ends the conversation and gives the audio path back
+void interrupt();                  // cut the agent's current speech short and listen
+bool active();                     // anything but Idle
+State state();
+const char* stateName();
+void update(uint32_t nowMs);       // call every loop
+float level();                     // 0..1 agent speech level, for the face mouth
+float micLevel();                  // 0..1 microphone level while listening
+const char* lastError();           // why the last conversation ended, "" if it ended normally
+// Local actions the agent asks for (the "skylar_action" client tool). The main
+// loop takes each request, does it, and reports back in a few words.
+bool pollAction(char* id, size_t idLen, char* action, size_t actionLen);
+void actionResult(const char* id, const char* text, bool isError = false);
+}
