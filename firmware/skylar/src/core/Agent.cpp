@@ -1,11 +1,14 @@
 #include "Agent.h"
 #include <M5Unified.h>
 #include <ArduinoJson.h>
+#include <SD.h>
 #include "esp_transport.h"
 #include "esp_transport_ssl.h"
 #include "esp_transport_ws.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_wifi.h"
+#include <lwip/sockets.h>
 #include "mbedtls/base64.h"
 #include "freertos/idf_additions.h"
 #include "Config.h"
@@ -18,6 +21,7 @@
 #include "Settings.h"
 #include "VoiceCache.h"
 #include "Mem.h"
+#include "Memory.h"
 
 namespace {
 using Agent::State;
@@ -53,8 +57,8 @@ volatile bool userSpoke = false;                   // task -> main: a transcript
 bool windowMode = false;
 uint32_t idleMs = 0, lastTick = 0, endedAt = 0;
 volatile bool turnFinal = false;                   // task -> main: the server marked the end of the agent's reply
-struct ToolCall { char id[72]; char action[32]; };
-struct ToolResult { char id[72]; char text[420]; bool isError; };   // an empty id marks background context, not a result
+using ToolCall = Agent::Call;
+struct ToolResult { char id[72]; char text[2400]; bool isError; };  // an empty id marks background context, not a result
 QueueHandle_t qCall = nullptr, qResult = nullptr;
 TaskHandle_t taskHandle = nullptr;
 volatile bool speakingNow = false;                // main -> task: playback is running, keep the server from re-prompting
@@ -66,6 +70,22 @@ volatile bool capRun = false;
 TaskHandle_t capTask = nullptr;
 volatile uint32_t micDropped = 0;
 float micLvl = 0;
+int16_t* replayPcm = nullptr;                     // bench: speech played into the uplink in place of the microphone
+size_t replayLen = 0;
+volatile int replaysLeft = 0;
+bool traceOn = false;
+volatile bool ulawIn = false;                     // the agent takes ulaw_8000 from us (a quarter of the bytes of pcm_16000)
+volatile int pingMax = 0, pingLast = 0;           // round trip the server measures, ms
+
+uint8_t ulawOf(int s) {
+  const int kBias = 0x84, kClip = 32635;
+  int sign = 0; if (s < 0) { s = -s; sign = 0x80; }
+  if (s > kClip) s = kClip;
+  s += kBias;
+  int exp = 7; for (int mask = 0x4000; !(s & mask) && exp > 0; mask >>= 1) --exp;
+  return (uint8_t)~(sign | (exp << 4) | ((s >> (exp + 3)) & 0x0F));
+}
+volatile uint32_t tSendMax = 0, tReadMax = 0, tHandleMax = 0, tPollMax = 0, tGapMax = 0, tSendTotal = 0, loops = 0, sendSlow = 0;   // where the network task's time goes
 
 // agent audio ring (network task -> main loop)
 int16_t* down = nullptr;
@@ -96,6 +116,15 @@ void captureTask(void*) {
     // The first moments after the microphone starts are a switch-on transient
     // that the server took for speech: those chunks go up as silence.
     if (started < 3) { ++started; memset(micChunks[fill], 0, kMicChunk * sizeof(int16_t)); }
+    static size_t rpos = 0; static int chunkNo = 0; static bool playing = false;
+    if (started == 3) { ++started; chunkNo = 0; playing = false; }
+    if (replayPcm && replaysLeft > 0 && ++chunkNo == 24) { playing = true; rpos = 0; replaysLeft = replaysLeft - 1; }
+    if (playing) {
+      size_t k = std::min(kMicChunk, replayLen - rpos);
+      memset(micChunks[fill], 0, kMicChunk * sizeof(int16_t));
+      memcpy(micChunks[fill], replayPcm + rpos, k * sizeof(int16_t));
+      rpos += k; if (rpos >= replayLen) playing = false;
+    }
     int peak = 0;
     for (size_t i = 0; i < kMicChunk; i += 8) { int a = abs(micChunks[fill][i]); if (a > peak) peak = a; }
     micLvl = micLvl * 0.6f + (peak / 32768.0f) * 0.4f;
@@ -140,7 +169,9 @@ esp_transport_handle_t ws = nullptr, ssl = nullptr;
 
 // The buffer must be writable: the WebSocket transport masks the payload in place.
 bool sendText(char* s, int len) {
+  uint32_t t0 = millis();
   int n = esp_transport_ws_send_raw(ws, (ws_transport_opcodes_t)(WS_TRANSPORT_OPCODES_TEXT | WS_TRANSPORT_OPCODES_FIN), s, len, 5000);
+  uint32_t d = millis() - t0; tSendTotal = tSendTotal + d; if (d > tSendMax) tSendMax = d; if (d > 200) sendSlow = sendSlow + 1;
   if (n < 0) return false;
   txMsgs = txMsgs + 1;
   return true;
@@ -183,6 +214,7 @@ void handleMessage(char* m, int len) {
     char* e = strchr(q + 1, '"');
     if (!e) e = m + len;
     lastAudioRx = lastHeard = millis(); awaitingReply = false;
+    if (traceOn) LOGF("agent: rx audio (%d bytes)%s", len, dropDown ? ", discarded" : "");
     *a = 0;                                          // search the small parts either side of the audio text
     turnFinal = strstr(m, "\"is_final\":true") || strstr(e, "\"is_final\":true") || strstr(m, "\"is_final\": true") || strstr(e, "\"is_final\": true");
     decodeAudio(q + 1, e);
@@ -191,9 +223,11 @@ void handleMessage(char* m, int len) {
   JsonDocument doc;
   if (deserializeJson(doc, m, len)) { LOGF("agent: unparsed message (%d bytes)", len); return; }
   const char* type = doc["type"] | "";
+  if (traceOn) LOGF("agent: rx %s (%d bytes)", type, len);
   if (!strcmp(type, "ping")) {
     char out[64]; int n = snprintf(out, sizeof out, "{\"type\":\"pong\",\"event_id\":%ld}", (long)(doc["ping_event"]["event_id"] | 0));
     sendText(out, n);
+    int ms = doc["ping_event"]["ping_ms"] | 0; pingLast = ms; if (ms > pingMax) pingMax = ms;
   } else if (!strcmp(type, "conversation_initiation_metadata")) {
     JsonObject ev = doc["conversation_initiation_metadata_event"];
     const char* of = ev["agent_output_audio_format"] | "pcm_16000";
@@ -201,29 +235,41 @@ void handleMessage(char* m, int len) {
     LOGF("agent: connected, audio out %s in %s", of, inf);
     int r = rateOf(of);
     if (r < 8000 || r > 48000) { fail("agent voice format must be PCM"); return; }
-    if (rateOf(inf) != kMicRate) { fail("agent input format must be pcm_16000"); return; }
+    ulawIn = !strcmp(inf, "ulaw_8000");
+    if (!ulawIn && rateOf(inf) != kMicRate) { fail("agent input format must be pcm_16000 or ulaw_8000"); return; }
+    Memory::sessionId(ev["conversation_id"] | "");
     outRate = r; connected = true; lastHeard = millis();
   } else if (!strcmp(type, "user_transcript")) {
     lastHeard = millis();
     const char* said = doc["user_transcription_event"]["user_transcript"] | "";
     if (said[0] && strcmp(said, "...")) { userSpoke = true; awaitingReply = true; }
     LOGF("you: %s", said);
+    Memory::line("you", said);
   } else if (!strcmp(type, "agent_response")) {
     lastHeard = millis();
-    LOGF("agent: %s", (const char*)(doc["agent_response_event"]["agent_response"] | ""));
+    const char* reply = doc["agent_response_event"]["agent_response"] | "";
+    LOGF("agent: %s", reply);
+    Memory::line("skylar", reply);
+  } else if (!strcmp(type, "agent_response_correction")) {
+    Memory::line("skylar was interrupted, and of that had only said", doc["agent_response_correction_event"]["corrected_agent_response"] | "");
   } else if (!strcmp(type, "client_tool_call")) {
     JsonObject c = doc["client_tool_call"];
-    ToolCall t = {};
+    static ToolCall& t = *(ToolCall*)heap_caps_malloc(sizeof(ToolCall), MALLOC_CAP_SPIRAM);
+    memset(&t, 0, sizeof t);
     strncpy(t.id, c["tool_call_id"] | "", sizeof t.id - 1);
+    strncpy(t.tool, c["tool_name"] | "", sizeof t.tool - 1);
     const char* act = c["parameters"]["action"] | "";
-    strncpy(t.action, act[0] ? act : (const char*)(c["tool_name"] | ""), sizeof t.action - 1);
-    LOGF("agent: asks for %s", t.action);
+    strncpy(t.action, act[0] ? act : t.tool, sizeof t.action - 1);
+    strncpy(t.text, c["parameters"]["text"] | "", sizeof t.text - 1);
+    t.days = c["parameters"]["days_ago"] | -1;
+    LOGF("agent: asks for %s%s%.60s", t.action, t.text[0] ? ": " : "", t.text);
+    { char did[80]; snprintf(did, sizeof did, "%s %.40s", t.action, t.text); Memory::line("skylar did", did); }
     if (xQueueSend(qCall, &t, 0) != pdTRUE) LOGF("agent: action queue full");
   } else if (!strcmp(type, "client_error")) {
     LOGF("agent: server error %d: %s", (int)(doc["error_event"]["code"] | 0), (const char*)(doc["error_event"]["message"] | ""));
   } else if (!strcmp(type, "interruption")) {
     LOGF("agent: interrupted by the server");
-  } else if (!strcmp(type, "agent_response_correction") || !strcmp(type, "vad_score") || !strcmp(type, "internal_tentative_agent_response") || !strcmp(type, "agent_chat_response_part")) {
+  } else if (!strcmp(type, "vad_score") || !strcmp(type, "internal_tentative_agent_response") || !strcmp(type, "agent_chat_response_part")) {
   } else {
     LOGF("agent: message type %s", type[0] ? type : "?");
   }
@@ -280,26 +326,37 @@ void agentTask(void*) {
       char w[72]; snprintf(w, sizeof w, "could not connect (HTTP %d)", code);
       fail(w);
     } else {
+      // Each message is two writes (header, payload): without this the second can wait for the first to be acknowledged.
+      { int fd = esp_transport_get_socket(ws); int one = 1; if (fd >= 0) setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one); }
       LOGF("agent: socket open, internal RAM free %u KB, TLS in PSRAM %u KB", (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
       char hello[] = "{\"type\":\"conversation_initiation_client_data\"}";   // on the stack: the transport masks the payload in place
       if (!sendText(hello, sizeof hello - 1)) fail("could not send");
     }
   }
-  static char* up = nullptr; constexpr size_t kUp = 4096;
+  static char* up = nullptr; constexpr size_t kUp = 8192;
   if (!up) up = (char*)heap_caps_malloc(kUp, MALLOC_CAP_SPIRAM);
   int msgLen = 0; bool inMsg = false;
+  uint32_t lastTop = millis();
   while (run && !closed) {
+    { uint32_t t = millis(); if (t - lastTop > tGapMax) tGapMax = t - lastTop; lastTop = t; loops = loops + 1; }
     // Uplink: every finished microphone chunk goes up as one message.
     while (micTail != micHead && run && !closed) {
       int n = snprintf(up, kUp, "{\"user_audio_chunk\":\"");
       size_t olen = 0;
+      if (ulawIn) {
+        // 16 kHz to 8 kHz with a short low-pass (1 2 1), then mu-law: one byte per 8 kHz sample.
+        static uint8_t u[kMicChunk / 2]; static int prev = 0;
+        const int16_t* x = micChunks[micTail];
+        for (size_t i = 0; i < kMicChunk / 2; ++i) { int a = x[2 * i], b = x[2 * i + 1]; u[i] = ulawOf((prev + 2 * a + b) / 4); prev = b; }
+        mbedtls_base64_encode((unsigned char*)up + n, kUp - n - 4, &olen, u, sizeof u);
+      } else
       mbedtls_base64_encode((unsigned char*)up + n, kUp - n - 4, &olen, (const unsigned char*)micChunks[micTail], kMicChunk * 2);
       n += olen; up[n++] = '"'; up[n++] = '}';
       micTail = (micTail + 1) % kMicChunks;
       if (!sendText(up, n)) { fail("connection lost while sending"); break; }
     }
     if (closed) break;
-    { ToolResult r;
+    { static ToolResult& r = *(ToolResult*)heap_caps_malloc(sizeof(ToolResult), MALLOC_CAP_SPIRAM);
       while (xQueueReceive(qResult, &r, 0) == pdTRUE) {
         JsonDocument d;
         if (r.id[0]) { d["type"] = "client_tool_result"; d["tool_call_id"] = r.id; d["result"] = r.text; d["is_error"] = r.isError; }
@@ -317,11 +374,15 @@ void agentTask(void*) {
       if (!sendText(act, sizeof act - 1)) { fail("connection lost while sending"); break; }
     }
     // Downlink: gather one whole message (it may span frames), then act on it.
+    uint32_t tp = millis();
     int pr = esp_transport_poll_read(ws, 15);
+    { uint32_t d = millis() - tp; if (d > tPollMax) tPollMax = d; }
     if (pr < 0) { fail("connection lost"); break; }
     if (pr == 0) continue;
+    uint32_t tr = millis();
     int n = esp_transport_read(ws, msg + msgLen, kMsgCap - 1 - msgLen, 2000);
-    if (n < 0) { fail("connection closed by the server"); break; }
+    { uint32_t d = millis() - tr; if (d > tReadMax) tReadMax = d; }
+    if (n < 0) { char w[72]; snprintf(w, sizeof w, "connection closed by the server (read %d, errno %d)", n, errno); fail(w); break; }
     auto op = esp_transport_ws_get_read_opcode(ws);
     if (op == WS_TRANSPORT_OPCODES_CLOSE) { fail("the agent ended the conversation"); break; }
     if (op == WS_TRANSPORT_OPCODES_PING) { esp_transport_ws_send_raw(ws, (ws_transport_opcodes_t)(WS_TRANSPORT_OPCODES_PONG | WS_TRANSPORT_OPCODES_FIN), msg + msgLen, n, 1000); continue; }
@@ -337,7 +398,7 @@ void agentTask(void*) {
     if (closed) break;
     msgLen += got; inMsg = true;
     if (!esp_transport_ws_get_fin_flag(ws)) continue;      // more frames of this message to come
-    if (inMsg && msgLen > 0) { msg[msgLen] = 0; handleMessage(msg, msgLen); }
+    if (inMsg && msgLen > 0) { msg[msgLen] = 0; uint32_t th = millis(); handleMessage(msg, msgLen); uint32_t d = millis() - th; if (d > tHandleMax) tHandleMax = d; }
     msgLen = 0; inMsg = false;
   }
   if (ws) { esp_transport_close(ws); esp_transport_destroy(ws); ws = nullptr; ssl = nullptr; }
@@ -368,7 +429,7 @@ uint32_t Agent::endedMs() { return endedAt; }
 bool Agent::start(bool window) {
   if (st != State::Idle || taskAlive) return false;
   reapTask();
-  if (!qCall) { qCall = xQueueCreate(4, sizeof(ToolCall)); qResult = xQueueCreate(4, sizeof(ToolResult)); }
+  if (!qCall) { qCall = xQueueCreateWithCaps(4, sizeof(ToolCall), MALLOC_CAP_SPIRAM); qResult = xQueueCreateWithCaps(4, sizeof(ToolResult), MALLOC_CAP_SPIRAM); }
   xQueueReset(qCall); xQueueReset(qResult);
   err[0] = 0;
   if (!configured()) { strcpy(err, "no agent id in skylar.json"); LOGF("agent: %s", err); return false; }
@@ -391,6 +452,13 @@ bool Agent::start(bool window) {
   startedAt = millis(); lastAudioRx = lastHeard = startedAt; lvl = 0;
   windowMode = window; idleMs = 0; lastTick = startedAt; userSpoke = false; awaitingReply = false;
   internalAtStart = Net::internalFreeNow();
+  tSendMax = tReadMax = tHandleMax = tPollMax = tGapMax = tSendTotal = loops = sendSlow = 0; pingMax = 0;
+  Memory::sessionBegin();
+  // The radio's power saving sleeps between the access point's beacons. In about one
+  // conversation in five that held every acknowledgement back: each microphone message
+  // took 400 ms to send in place of 5, the server got a third of the audio and nothing
+  // came back. Awake for the conversation, power saving again afterwards.
+  esp_wifi_set_ps(WIFI_PS_NONE);
   run = true; taskAlive = true;
   // The stack lives in PSRAM: internal RAM is what runs out during a conversation.
   // That is safe only because this task never writes to flash (log lines are queued).
@@ -421,10 +489,15 @@ void Agent::stop(const char* why) {
   spkOpen = false;
   Gimbal::setPowered(true);
   endedAt = millis();
+  Memory::sessionEnd((millis() - startedAt) / 1000);
+  esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
   strncpy(err, why ? why : "", sizeof err - 1); err[sizeof err - 1] = 0;
   LOGF("agent: ended%s%s after %lu s", err[0] ? ": " : "", err, (unsigned long)((millis() - startedAt) / 1000));
   LOGF("agent: %lu msgs in, %lu out, %lu KB speech, %lu mic drops, RAM min %u KB", (unsigned long)rxMsgs, (unsigned long)txMsgs,
        (unsigned long)(rxAudioBytes / 1024), (unsigned long)micDropped, (unsigned)(Net::internalMinEver() / 1024));
+  LOGF("agent: ping %d ms, gap %lu, send max %lu total %lu slow %lu, poll %lu read %lu handle %lu, rssi %d",
+       (int)pingMax, (unsigned long)tGapMax, (unsigned long)tSendMax, (unsigned long)tSendTotal, (unsigned long)sendSlow,
+       (unsigned long)tPollMax, (unsigned long)tReadMax, (unsigned long)tHandleMax, Net::rssi());
   set(State::Idle); lvl = 0;
 }
 
@@ -491,23 +564,34 @@ void Agent::update(uint32_t) {
   }
 }
 
-bool Agent::pollAction(char* id, size_t idLen, char* action, size_t actionLen) {
-  ToolCall t;
-  if (!qCall || st == State::Idle || xQueueReceive(qCall, &t, 0) != pdTRUE) return false;
-  strncpy(id, t.id, idLen - 1); id[idLen - 1] = 0;
-  strncpy(action, t.action, actionLen - 1); action[actionLen - 1] = 0;
-  return true;
-}
+bool Agent::pollCall(Call& c) { return qCall && st != State::Idle && xQueueReceive(qCall, &c, 0) == pdTRUE; }
 
 void Agent::actionResult(const char* id, const char* text, bool isError) {
   if (!qResult || st == State::Idle) return;
-  ToolResult r = {};
+  static ToolResult& r = *(ToolResult*)heap_caps_malloc(sizeof(ToolResult), MALLOC_CAP_SPIRAM);   // main loop only; too large for its stack
+  memset(&r, 0, sizeof r);
   strncpy(r.id, id, sizeof r.id - 1); strncpy(r.text, text, sizeof r.text - 1); r.isError = isError;
   xQueueSend(qResult, &r, 0);
 }
 void Agent::context(const char* text) {
   if (!qResult || st == State::Idle) return;
-  ToolResult r = {};
+  static ToolResult& r = *(ToolResult*)heap_caps_malloc(sizeof(ToolResult), MALLOC_CAP_SPIRAM);
+  memset(&r, 0, sizeof r);
   strncpy(r.text, text, sizeof r.text - 1);
   xQueueSend(qResult, &r, 0);
+}
+void Agent::setTrace(bool on) { traceOn = on; }
+void Agent::setReplay(const char* path) {
+  replaysLeft = 0;
+  if (!path || !path[0]) { LOGF("agent: replay off"); return; }
+  File f = SD.open(path, FILE_READ);
+  if (!f || f.size() < 1000) { LOGF("agent: no replay file %s", path); return; }
+  size_t bytes = std::min<size_t>(f.size() - 44, 16000 * 2 * 12);
+  if (!replayPcm) replayPcm = (int16_t*)heap_caps_malloc(16000 * 2 * 12, MALLOC_CAP_SPIRAM);
+  if (!replayPcm) { f.close(); return; }
+  f.seek(44);
+  replayLen = f.read((uint8_t*)replayPcm, bytes) / 2;
+  f.close();
+  replaysLeft = 3;
+  LOGF("agent: next conversation hears %s (%.1f s) in place of the room", path, replayLen / 16000.0f);
 }

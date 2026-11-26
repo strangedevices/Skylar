@@ -16,4 +16,6 @@ bool danceShouts();
 void setDanceShouts(bool on);
 int voicePitch();                  // local voice pitch, 50..200 percent of the Pico voice (100 = as recorded)
 void setVoicePitch(int p);
+int memoryDays();                  // conversation summaries older than this are removed by a purge: 15..360 in steps of 15
+void setMemoryDays(int d);
 }

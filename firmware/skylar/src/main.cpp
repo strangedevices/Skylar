@@ -23,6 +23,7 @@
 #include "core/Net.h"
 #include "core/Agent.h"
 #include "core/Mem.h"
+#include "core/Memory.h"
 #include "core/Archive.h"
 #include "core/VoiceCache.h"
 #include "core/Settings.h"
@@ -80,7 +81,7 @@ static void raiseAttention(const char* source) {
   if (Interview::sensesSuspended()) return;      // interview countdown: only the on-screen stop button cancels
   // Servo power coming back at the end of a conversation twitches the head and can register as a tap:
   // attention in that moment would start another (paid) conversation by itself.
-  if (Agent::endedMs() && millis() - Agent::endedMs() < 1500) { LOGF("attention (%s) ignored: a conversation just ended", source); return; }
+  if (Agent::endedMs() && millis() - Agent::endedMs() < 4000) { LOGF("attention (%s) ignored: a conversation just ended", source); return; }
   // In a conversation with the online agent a tap cuts its speech short; otherwise it changes nothing.
   if (Agent::active()) { Personality::noteActivity(); if (Agent::state() == Agent::State::Speaking) { Agent::interrupt(); Agent::context("The person just tapped you to stop you talking."); } return; }
   // While recording the mic is busy, so a tap on the head or a hand close in stops it.
@@ -319,6 +320,8 @@ void setup() {
   stage("camera");
   VoiceCache::begin();
   stage("voicecache");
+  Memory::begin();
+  stage("memory");
   Speech::begin();
   stage("speech");
   Proximity::begin();
@@ -377,7 +380,7 @@ static void serialConsole() {
     char ch = (char)Serial.read();
     auto arg = [&]() { String v; if (Serial.peek() == ':') { Serial.read(); v = Serial.readStringUntil('\n'); v.trim(); } return v; };
     switch (ch) {
-      case '?': Serial.println("r log | q status | a attention | g talk to the agent | K listen | P:<pitch> Y:<text> say | H:<id> command | n p screens | j look | ! dance | f profiler | t sr trace | x zone trace | Z capture windows | R:<wav> replay | C:<id>:<phrase> C:clear C:apply C:defaults | T:<thr> | A:<n> N:<n> prox | X:<path> dump | D list card"); break;
+      case '?': Serial.println("r log | q status | a attention | g talk to the agent | K listen | P:<pitch> Y:<text> say | H:<id> command | n p screens | j look | ! dance | f profiler | t sr trace | x zone trace | Z capture windows | R:<wav> replay | C:<id>:<phrase> C:clear C:apply C:defaults | T:<thr> | A:<n> N:<n> prox | X:<path> dump | D list card | M:<command> memory (M:help)"); break;
       case 'r': Serial.println("--- log dump ---"); for (int i = 0; i < Log::count(); ++i) Serial.println(Log::line(i)); Serial.println("--- end ---"); break;
       case 'q': {
         auto ck = Clock::now();
@@ -388,6 +391,7 @@ static void serialConsole() {
         LOGF("status: net %s %s, ip %s, rssi %d, internal RAM free %u KB (before radio %u KB, min ever %u KB)", Net::stateName(), Net::ssidPlain(), Net::ip().c_str(), Net::rssi(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalFreeBefore() / 1024), (unsigned)(Net::internalMinEver() / 1024));
         LOGF("status: agent %s (%s)%s%s", Agent::stateName(), Agent::configured() ? (config.elevenApiKey.length() ? "id and key in config" : "id in config, no key") : "not configured", Agent::lastError()[0] ? ", last ended: " : "", Agent::lastError());
         LOGF("status: voice %s", VoiceCache::statusText());
+        LOGF("status: remembers %s", Memory::statusText());
         LOGF("status: memory internal %u KB free (largest block %u KB, lowest ever %u KB), PSRAM %u KB free, TLS in PSRAM %u KB", (unsigned)(Mem::internalFree() / 1024),
              (unsigned)(Mem::internalLargest() / 1024), (unsigned)(Net::internalMinEver() / 1024), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
         Log::printStats();
@@ -420,6 +424,8 @@ static void serialConsole() {
       case 'A': { String v = arg(); if (v.length()) Proximity::setAttentionCount(v.toInt()); break; }
       case 'N': { String v = arg(); if (v.length()) Proximity::setNoticeCount(v.toInt()); break; }
       case 'X': { String v = arg(); if (v.length()) dumpBase64(v.c_str()); break; }
+      case 'G': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Agent::setTrace(tr); LOGF("agent trace %d", (int)tr); } else Agent::setReplay(v.c_str()); break; }   // G:<wav> the agent hears this file; G:trace logs every message
+      case 'M': Memory::console(arg()); break;                                             // M:list and friends: what Skylar remembers
       case 'D': Serial.println("--- /skylar ---"); listTree("/skylar", 0); Serial.println("--- end ---"); break;
       default: break;
     }
@@ -494,6 +500,9 @@ void loop() {
   VoiceCache::update(now);
   VoiceCache::setAllowed(Net::online() && !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle &&
                          !Interview::active() && !Camera::isLive() && !Personality::asleep());
+  Memory::update(now);
+  Memory::setAllowed(Net::online() && !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle &&
+                     !Interview::active() && !Camera::isLive() && !Speech::isSpeaking());
   shell.setTier(Net::online() ? Tier::Online : Tier::Local);
   if (danceScreen.takeStart()) { shell.goTo(0); Dance::start(); }
   { auto ps = Personality::state();
@@ -509,7 +518,18 @@ void loop() {
   Speech::update(now);
   { static Agent::State was = Agent::State::Idle;
     Agent::update(now);
-    { char id[72], action[32]; while (Agent::pollAction(id, sizeof id, action, sizeof action)) agentAction(id, action); }
+    { static Agent::Call c;
+      static char* big = nullptr; constexpr size_t kBig = 2300;
+      if (!big) big = (char*)heap_caps_malloc(kBig, MALLOC_CAP_SPIRAM);
+      while (Agent::pollCall(c)) {
+        if (!strcmp(c.tool, "skylar_memory") && big) { Personality::noteActivity(); bool ok = Memory::tool(c.action, c.text, c.days, big, kBig); Agent::actionResult(c.id, big, !ok); }
+        else agentAction(c.id, c.action);
+      }
+      // Once connected, tell the agent what it remembers.
+      static Agent::State before = Agent::State::Idle;
+      auto cur = Agent::state();
+      if (before == Agent::State::Connecting && cur != Agent::State::Idle && cur != Agent::State::Connecting && big && Memory::context(big, kBig)) Agent::context(big);
+      before = cur; }
     if (agentMoveAt && (int32_t)(millis() - agentMoveAt) >= 0) { agentMoveAt = 0; if (agentMoveCmd >= 0) handleCommand(agentMoveCmd); agentMoveCmd = -1; }
     if (agentPowerOffAt && (int32_t)(millis() - agentPowerOffAt) >= 0) { agentPowerOffAt = 0; if (Agent::active()) Gimbal::setPowered(false); }
     if (agentAfterCmd != -2 && Agent::state() == Agent::State::Listening) { int cmd = agentAfterCmd; agentAfterCmd = -2; Agent::stop(""); if (cmd >= 0) handleCommand(cmd); }

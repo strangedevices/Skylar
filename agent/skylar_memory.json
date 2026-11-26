@@ -1,0 +1,33 @@
+{
+  "type": "client",
+  "name": "skylar_memory",
+  "description": "Skylar's own long-term memory, kept on the robot's memory card. remember: keep one fact for good, written in the text field as a full sentence that will make sense on its own later (use it when the person says \"remember this\" or \"remember that ...\", or tells you something lasting about themselves). remember_place: keep where you both are right now, when the person says \"we are at ...\". recall_sessions: summaries of earlier conversations; leave days_ago out for the most recent few, or give 1 for yesterday, 2 for the day before, and so on. recall_notes: everything you were asked to remember.",
+  "response_timeout_secs": 10,
+  "parameters": {
+    "type": "object",
+    "required": [
+      "action"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "What to do with the memory.",
+        "enum": [
+          "remember",
+          "remember_place",
+          "recall_sessions",
+          "recall_notes"
+        ]
+      },
+      "text": {
+        "type": "string",
+        "description": "For remember and remember_place: the thing to keep, as one clear sentence. Leave empty otherwise."
+      },
+      "days_ago": {
+        "type": "integer",
+        "description": "For recall_sessions: which day to look up, 0 for today, 1 for yesterday. Leave out for the most recent conversations."
+      }
+    }
+  },
+  "expects_response": true
+}

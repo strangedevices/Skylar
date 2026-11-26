@@ -16,7 +16,7 @@
     "agent_output_audio_format": "pcm_16000"
   },
   "input": {
-    "user_input_audio_format": "pcm_16000"
+    "user_input_audio_format": "ulaw_8000"
   },
   "turn": {
     "turn_timeout": 20.0,

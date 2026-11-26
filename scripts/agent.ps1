@@ -7,9 +7,10 @@
 # Files (all safe to commit: no keys, no ids, no account details):
 #   agent/prompt.md           the system prompt
 #   agent/agent.json          name, first message, language, model, voice, turn-taking
-#   agent/skylar_action.json  the client tool Skylar's firmware answers
+#   agent/skylar_action.json  the client tool Skylar's firmware answers: body, screen, sound
+#   agent/skylar_memory.json  the client tool for Skylar's memory card
 #
-# The list of actions in the tool is taken from the firmware (kActs in
+# The list of actions in skylar_action is taken from the firmware (kActs in
 # firmware/skylar/src/main.cpp) on every deploy, so the two cannot drift.
 #
 # Key and agent id come from secrets/elevenlabs.env (ignored by git) or the
@@ -26,6 +27,7 @@ $dir = Join-Path $root 'agent'
 $backupDir = Join-Path $root 'secrets/agent'
 $api = 'https://api.elevenlabs.io/v1/convai'
 $toolName = 'skylar_action'
+$toolNames = @('skylar_action', 'skylar_memory')
 
 # ---- key and agent id ------------------------------------------------------
 $envFile = Join-Path $root 'secrets/elevenlabs.env'
@@ -123,14 +125,16 @@ function DefaultTool {
 $agent = Api GET "/agents/$agentId" $null | ConvertTo-Json -Depth 40 | ConvertFrom-Json -AsHashtable
 $livePrompt = [string]$agent.conversation_config.agent.prompt.prompt
 $toolIds = @($agent.conversation_config.agent.prompt.tool_ids)
-$liveTool = $null; $liveToolId = $null
+$liveTools = @{}; $liveToolIds = @{}
 foreach ($id in $toolIds) {
   if (-not $id) { continue }
   $t = Api GET "/tools/$id" $null | ConvertTo-Json -Depth 40 | ConvertFrom-Json -AsHashtable
-  if ($t.tool_config.name -eq $toolName) { $liveTool = $t.tool_config; $liveToolId = $id }
+  if ($toolNames -contains $t.tool_config.name) { $liveTools[$t.tool_config.name] = $t.tool_config; $liveToolIds[$t.tool_config.name] = $id }
 }
+$liveTool = $liveTools[$toolName]
+function ToolFile($name) { Join-Path $dir "$name.json" }
 
-$promptFile = Join-Path $dir 'prompt.md'; $agentFile = Join-Path $dir 'agent.json'; $toolFile = Join-Path $dir "$toolName.json"
+$promptFile = Join-Path $dir 'prompt.md'; $agentFile = Join-Path $dir 'agent.json'; $toolFile = ToolFile $toolName
 
 if ($Command -eq 'pull') {
   New-Item -ItemType Directory -Force $dir, $backupDir | Out-Null
@@ -138,7 +142,8 @@ if ($Command -eq 'pull') {
   WriteJson (Join-Path $backupDir "agent-$stamp.json") $agent
   [IO.File]::WriteAllText($promptFile, $livePrompt.TrimEnd() + "`n")
   WriteJson $agentFile (Owned $agent)
-  if ($liveTool) { WriteJson $toolFile $liveTool } elseif (-not (Test-Path $toolFile)) { WriteJson $toolFile (DefaultTool) }
+  foreach ($name in $toolNames) { if ($liveTools[$name]) { WriteJson (ToolFile $name) $liveTools[$name] } }
+  if (-not (Test-Path $toolFile)) { WriteJson $toolFile (DefaultTool) }
   Write-Host "Pulled '$($agent.name)': prompt $($livePrompt.Length) characters, $($toolIds.Count) tool(s), $toolName $($liveTool ? 'found' : 'not on the agent yet (a default was written)')."
   Write-Host "Full copy kept in secrets/agent/agent-$stamp.json (not in git)."
   return
@@ -147,13 +152,28 @@ if ($Command -eq 'pull') {
 if (-not (Test-Path $agentFile)) { throw "No agent/agent.json yet. Run: pwsh scripts/agent.ps1 pull" }
 $local = ReadJson $agentFile
 $localPrompt = (Get-Content $promptFile -Raw -Encoding utf8).TrimEnd()
-$localTool = ReadJson $toolFile
-$localTool.parameters.properties.action.enum = @(FirmwareActions)
+$localTools = [ordered]@{}
+foreach ($name in $toolNames) { if (Test-Path (ToolFile $name)) { $localTools[$name] = ReadJson (ToolFile $name) } }
+$localTools[$toolName].parameters.properties.action.enum = @(FirmwareActions)
+# A tool file written by hand has only the fields that matter; the live one also carries the
+# server's defaults. Compare only what the file states.
+function Trimmed($live, $local) {
+  if ($live -is [System.Collections.IDictionary] -and $local -is [System.Collections.IDictionary]) {
+    $o = [ordered]@{}
+    foreach ($k in $local.Keys) { if ($live.Contains($k)) { $o[$k] = Trimmed $live[$k] $local[$k] } }
+    return $o
+  }
+  if ($live -is [array]) { return , $live }
+  $live
+}
 
 $n = 0
 $n += ShowDiff (Owned $agent) $local 'agent.json'
 if ($livePrompt.TrimEnd() -ne $localPrompt) { $n++; Write-Host "prompt.md differs ($($livePrompt.TrimEnd().Length) characters live, $($localPrompt.Length) local).`n" } else { Write-Host 'prompt.md matches the live agent.' }
-if ($liveTool) { $n += ShowDiff $liveTool $localTool "$toolName.json" } else { $n++; Write-Host "$toolName is not on the live agent: deploy will create it and attach it.`n" }
+foreach ($name in $localTools.Keys) {
+  if ($liveTools[$name]) { $n += ShowDiff (Trimmed $liveTools[$name] $localTools[$name]) $localTools[$name] "$name.json" }
+  else { $n++; Write-Host "$name is not on the live agent: deploy will create it and attach it.`n" }
+}
 
 if ($Command -eq 'status' -or $n -eq 0) { if ($n -eq 0) { Write-Host 'Nothing to deploy.' }; return }
 
@@ -164,13 +184,17 @@ if (-not $Yes) {
 New-Item -ItemType Directory -Force $backupDir | Out-Null
 WriteJson (Join-Path $backupDir ("agent-before-deploy-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) $agent
 
-if ($liveToolId) { Api PATCH "/tools/$liveToolId" @{ tool_config = $localTool } | Out-Null; Write-Host "Updated tool $toolName." }
-else {
-  $created = Api POST '/tools' @{ tool_config = $localTool }
-  $liveToolId = $created.id; Write-Host "Created tool $toolName."
+$attach = @($toolIds | Where-Object { $_ })
+foreach ($name in $localTools.Keys) {
+  if ($liveToolIds[$name]) { Api PATCH "/tools/$($liveToolIds[$name])" @{ tool_config = $localTools[$name] } | Out-Null; Write-Host "Updated tool $name." }
+  else {
+    $created = Api POST '/tools' @{ tool_config = $localTools[$name] }
+    $liveToolIds[$name] = $created.id; Write-Host "Created tool $name."
+  }
+  if ($attach -notcontains $liveToolIds[$name]) { $attach += $liveToolIds[$name] }
 }
 $body = PatchBody $local $localPrompt
-if ($toolIds -notcontains $liveToolId) { $body.conversation_config.agent.prompt.tool_ids = @($toolIds | Where-Object { $_ }) + @($liveToolId) }
+if ($attach.Count -ne @($toolIds | Where-Object { $_ }).Count) { $body.conversation_config.agent.prompt.tool_ids = $attach }
 $body.version_description = $Message ? $Message : "deployed from the Skylar repo $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 Api PATCH "/agents/$agentId" $body | Out-Null
 Write-Host 'Updated the agent. Checking...'
@@ -178,5 +202,5 @@ Write-Host 'Updated the agent. Checking...'
 $after = Api GET "/agents/$agentId" $null | ConvertTo-Json -Depth 40 | ConvertFrom-Json -AsHashtable
 $left = ShowDiff (Owned $after) $local 'agent.json'
 if (([string]$after.conversation_config.agent.prompt.prompt).TrimEnd() -ne $localPrompt) { $left++; Write-Host 'prompt.md still differs.' }
-WriteJson $toolFile $localTool
+WriteJson $toolFile $localTools[$toolName]
 if ($left) { Write-Host 'Some settings did not take: see above.' } else { Write-Host 'Live agent now matches agent/.' }

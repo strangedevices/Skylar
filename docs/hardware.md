@@ -478,3 +478,57 @@ allocation is still limited by fragmentation, not by the total.
 Seen once: right after a conversation ended, servo power coming back
 registered as a tap on the head and started another conversation. Attention
 is now ignored for 1.5 s after a conversation ends.
+
+## Memory, 26 Nov 2026 (`core/Memory`)
+
+What Skylar keeps between conversations lives on the card under `/skylar/memory`; the card is the
+source of truth and the online agent is only handed copies.
+
+- `profile.txt`: stable facts about the person. Typed on the PC in `secrets/profile.md` and sent with
+  `pwsh scripts/memory.ps1 push`, so names are never transcribed. Never purged.
+- `facts.txt`: one line per thing Skylar was told to remember, and per place ("we are at ..."). A place
+  is believed for 48 hours. Never purged.
+- `sessions/<stamp>.log`: one conversation, what each side said, taken from the `user_transcript` and
+  `agent_response` messages already on the socket. A conversation in which nobody spoke is not kept.
+- `sessions/<stamp>.sum`: its title and summary. ElevenLabs writes one for every conversation; it is
+  fetched about 20 s after the end from `GET /v1/convai/conversations?summary_mode=include` (without
+  `summary_mode` the list returns titles but empty summaries). Retried six times, and again on later boots.
+
+When a conversation connects, the agent gets one `contextual_update` with the profile, the current
+place, the notes and the last conversation's summary (about 0.7 to 2 KB; accepted without complaint).
+It reaches the rest through a second client tool, `skylar_memory` (`remember`, `remember_place`,
+`recall_sessions` with an optional `days_ago`, `recall_notes`).
+
+Threads: the agent's network task only appends text to a PSRAM buffer; the transcript is written to
+the card by the main loop when the conversation ends. The summary fetch runs in its own task (PSRAM
+stack) and hands the text to the main loop to write, like the voice cache.
+
+Serial, `M:<command>` (output between `--- memory ---` and `--- end ---`): `list`, `show:<stamp>`,
+`del:<stamp>`, `facts`, `delfact:<n>`, `note:<text>`, `place:<text>`, `profile`, `context` (exactly
+what the agent is told), `days`, `days:+`, `days:-` (purge age, 15-day steps, default 60), `purge` then
+`purge:yes` within 30 s (conversations only), `fetch`, `adopt:<conversation id>`.
+Long serial output must be fed at the rate the USB port takes it: with the non-blocking writes used
+here, a single 700-character `println` lost everything after the first 256 characters.
+
+## Agent uplink stalls, 26 Nov 2026
+
+About one conversation in four connected, played the greeting and then went deaf: ElevenLabs' record
+showed the agent hearing and answering, but nothing came back and the server dropped the line.
+Per-conversation timing (logged as `agent: ping ... send max ... total ... slow ...` at the end of each)
+showed every microphone message taking 100 to 400 ms to send in place of under 10 ms, for the whole
+conversation. The network task spends its time blocked in send, so it barely reads either.
+
+- Wi-Fi power saving was on. The radio now stays awake for the conversation (`WIFI_PS_NONE`, modem
+  sleep again afterwards) and the socket has `TCP_NODELAY`. That removed the worst cases, not all: 3 of 10 were still slow.
+- The uplink was pcm_16000, about 43 KB/s as base64. Slow conversations managed 18 to 27 KB/s. The agent's
+  input format is now `ulaw_8000` (16 kHz to 8 kHz with a 1-2-1 low-pass, then mu-law): about 11 KB/s.
+  14 of 14 conversations after the change had no send over 14 ms, and recognition of the test clip was unchanged.
+  The firmware accepts either format; the agent's setting decides.
+- Not explained: why only some conversations were slow. A 270 ms round trip (the server's `ping_ms`) did
+  not predict it. Signal was -65 to -70 dBm in two slow ones, -32 to -41 in others.
+- A phantom top tap about 2 s after a conversation ended (servo power returning) started a new one:
+  attention is ignored for 4 s after a conversation ends.
+
+Bench hooks: `G:<wav>` makes the next conversation hear a 16 kHz mono WAV from the card in place of the
+room, 1.5 s after each time it starts listening (three times at most), so spoken conversations can be
+tested unattended. `G:trace` logs every message received.

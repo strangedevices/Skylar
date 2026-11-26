@@ -27,9 +27,16 @@ float micLevel();                  // 0..1 microphone level while listening
 const char* lastError();           // why the last conversation ended, "" if it ended normally
 // Local actions the agent asks for (the "skylar_action" client tool). The main
 // loop takes each request, does it, and reports back in a few words.
-bool pollAction(char* id, size_t idLen, char* action, size_t actionLen);
+// Memory requests come the same way through a second tool, "skylar_memory",
+// which also carries some text and a day.
+struct Call { char id[72]; char tool[24]; char action[32]; char text[400]; int days; };   // days: -1 when not given
+bool pollCall(Call& c);
 void actionResult(const char* id, const char* text, bool isError = false);
 // Something the agent should know but need not answer: where its head points,
 // that it was picked up. Sent as background context; it does not interrupt.
 void context(const char* text);
+// Bench: the next conversation hears this 16 kHz mono WAV from the card instead of the room,
+// a second and a half after each time it starts listening (three times at most). "" turns it off.
+void setReplay(const char* wavPath);
+void setTrace(bool on);            // log every message received
 }
