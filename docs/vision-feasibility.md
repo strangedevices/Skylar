@@ -123,6 +123,14 @@ keep it loaded (20-40 KB steady), or drop the radio for the glance. Loading
 at boot is the obvious first thing to try. The enlarged 10 MB app slot now
 has room for ESP-DL's 1.9 MB.
 
+## Update after the RAM work (26 Nov 2026)
+
+Internal RAM is no longer the obstacle it was: about 106 KB is free online
+and idle, and about 90 KB during a conversation (see hardware.md,
+"Internal RAM"). The largest single free block is about 31 KB, so the
+model's ~150 KB loading dip still needs checking in the real firmware; it
+may be many small allocations (fine) or a few large ones (not).
+
 ## Reproducing
 
 ```

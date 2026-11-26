@@ -24,6 +24,8 @@
 #include "freertos/queue.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "esp_task_wdt.h"
 #include "esp_check.h"
 #include "esp_err.h"
@@ -464,12 +466,14 @@ esp_err_t sky_sr_start(
 
   //Start tasks
   log_d("start tasks");
-  ret_val = xTaskCreatePinnedToCore(&audio_feed_task, "SR Feed Task", 4 * 1024, NULL, 5, &g_sr_data->feed_task, 0);
+  // SKYLAR: the three stacks (18 KB) live in PSRAM; internal RAM is the scarce resource.
+  // None of these tasks writes to flash, which a PSRAM stack must never do.
+  ret_val = xTaskCreatePinnedToCoreWithCaps(&audio_feed_task, "SR Feed Task", 4 * 1024, NULL, 5, &g_sr_data->feed_task, 0, MALLOC_CAP_SPIRAM);
   ESP_GOTO_ON_FALSE(pdPASS == ret_val, ESP_FAIL, err, "Failed create audio feed task");
   vTaskDelay(10);
-  ret_val = xTaskCreatePinnedToCore(&audio_detect_task, "SR Detect Task", 8 * 1024, NULL, 5, &g_sr_data->detect_task, 1);
+  ret_val = xTaskCreatePinnedToCoreWithCaps(&audio_detect_task, "SR Detect Task", 8 * 1024, NULL, 5, &g_sr_data->detect_task, 1, MALLOC_CAP_SPIRAM);
   ESP_GOTO_ON_FALSE(pdPASS == ret_val, ESP_FAIL, err, "Failed create audio detect task");
-  ret_val = xTaskCreatePinnedToCore(&sr_handler_task, "SR Handler Task", 6 * 1024, NULL, configMAX_PRIORITIES - 1, &g_sr_data->handle_task, 1);
+  ret_val = xTaskCreatePinnedToCoreWithCaps(&sr_handler_task, "SR Handler Task", 6 * 1024, NULL, configMAX_PRIORITIES - 1, &g_sr_data->handle_task, 1, MALLOC_CAP_SPIRAM);
   ESP_GOTO_ON_FALSE(pdPASS == ret_val, ESP_FAIL, err, "Failed create audio handler task");
 
   return ESP_OK;

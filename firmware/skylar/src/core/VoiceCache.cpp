@@ -11,13 +11,13 @@
 
 namespace {
 constexpr int kMax = 256;                          // phrases tracked
-constexpr size_t kBufCap = 640 * 1024;             // 20 s of speech, PSRAM
+constexpr size_t kBufCap = 480 * 1024;             // 15 s of speech, PSRAM, held only while fetching
 constexpr size_t kWriteSlice = 16 * 1024;          // card write per main-loop pass
 constexpr int kMaxFailures = 3;                    // consecutive failures before fetching stops for this boot
 enum : uint8_t { Unknown, Missing, Cached, Failed, Fetching, Ready };
 
 struct Entry { char* text; uint32_t hash; volatile uint8_t state; };
-Entry entries[kMax];
+Entry* entries = nullptr;                          // PSRAM, allocated on first use
 volatile int count = 0;
 int nCached = 0;
 
@@ -121,12 +121,16 @@ void fetchOne(int idx) {
 void task(void*) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1500));
-    if (disabled || !allowed || !Net::online() || readyIdx >= 0 || voicePosted) continue;
+    if (readyIdx >= 0 || voicePosted) continue;                    // the main loop still needs the buffer
+    if (disabled || !allowed || !Net::online()) { if (buf) { heap_caps_free(buf); buf = nullptr; } continue; }   // not fetching now: hand the buffer back
     if (failures >= kMaxFailures) { disabled = true; LOGF("voice: fetching stopped after %d failures (%s)", (int)failures, lastProblem); continue; }
-    if (!voiceChecked) { learnVoice(); continue; }
     int pick = -1;
     for (int i = 0; i < count; ++i) if (entries[i].state == Missing) { pick = i; break; }
-    if (pick < 0) continue;
+    bool work = !voiceChecked || pick >= 0;
+    if (!work) { if (buf) { heap_caps_free(buf); buf = nullptr; } continue; }    // nothing to fetch: give the buffer back
+    if (!buf) buf = (uint8_t*)heap_caps_malloc(kBufCap, MALLOC_CAP_SPIRAM);
+    if (!buf) continue;
+    if (!voiceChecked) { learnVoice(); continue; }
     entries[pick].state = Fetching;
     fetchOne(pick);
   }
@@ -138,15 +142,15 @@ void VoiceCache::begin() {
   prefs.getString("ttsVoice", voiceId, sizeof voiceId);
   prefs.getString("ttsModel", modelId, sizeof modelId);
   SD.mkdir("/skylar/voice");
-  buf = (uint8_t*)heap_caps_malloc(kBufCap, MALLOC_CAP_SPIRAM);
-  if (!buf || !config.elevenApiKey.length() || !config.elevenAgentId.length()) { disabled = true; LOGF("voice: cache is read-only (no key or agent in the config)"); return; }
+  if (!config.elevenApiKey.length() || !config.elevenAgentId.length()) { disabled = true; LOGF("voice: cache is read-only (no key or agent in the config)"); return; }
   // PSRAM stack, like the agent task: this task never writes to flash or the card.
   xTaskCreatePinnedToCoreWithCaps(task, "voice", 10240, nullptr, 1, nullptr, 0, MALLOC_CAP_SPIRAM);
   LOGF("voice: cache ready, voice %s", voiceId[0] ? "remembered" : "not known yet");
 }
 
 void VoiceCache::want(const char* text) {
-  if (!text || !text[0] || strlen(text) > 200) return;
+  if (!entries) entries = (Entry*)heap_caps_calloc(kMax, sizeof(Entry), MALLOC_CAP_SPIRAM);
+  if (!entries || !text || !text[0] || strlen(text) > 200) return;
   uint32_t h = fnv(text);
   for (int i = 0; i < count; ++i) if (entries[i].hash == h && !strcmp(entries[i].text, text)) return;
   if (count >= kMax) return;

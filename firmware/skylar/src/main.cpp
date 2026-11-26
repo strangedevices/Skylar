@@ -22,6 +22,7 @@
 #include "screens/NetworkScreen.h"
 #include "core/Net.h"
 #include "core/Agent.h"
+#include "core/Mem.h"
 #include "core/Archive.h"
 #include "core/VoiceCache.h"
 #include "core/Settings.h"
@@ -77,6 +78,9 @@ static void raiseAttention(const char* source) {
   if (Personality::asleep()) { if (Personality::wake()) LOGF("attention (%s) woke Skylar", source); return; }
   // A tap during an interview's set-up moves aborts it.
   if (Interview::sensesSuspended()) return;      // interview countdown: only the on-screen stop button cancels
+  // Servo power coming back at the end of a conversation twitches the head and can register as a tap:
+  // attention in that moment would start another (paid) conversation by itself.
+  if (Agent::endedMs() && millis() - Agent::endedMs() < 1500) { LOGF("attention (%s) ignored: a conversation just ended", source); return; }
   // In a conversation with the online agent a tap cuts its speech short; otherwise it changes nothing.
   if (Agent::active()) { Personality::noteActivity(); if (Agent::state() == Agent::State::Speaking) { Agent::interrupt(); Agent::context("The person just tapped you to stop you talking."); } return; }
   // While recording the mic is busy, so a tap on the head or a hand close in stops it.
@@ -274,7 +278,16 @@ static void mountSd() {
   LOGF("sd: %s", sdOk ? "mounted" : "missing");
 }
 
+// Internal RAM left after each start-up stage (it is the scarce resource; see docs/hardware.md).
+static uint32_t stageFree = 0;
+static void stage(const char* name) {
+  uint32_t f = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  LOGF("ram: %-12s %4u KB free (%+d KB), largest block %u KB", name, (unsigned)(f / 1024), stageFree ? (int)((int32_t)f - (int32_t)stageFree) / 1024 : 0, (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+  stageFree = f;
+}
+
 void setup() {
+  Mem::begin();
   M5StackChan.begin();
   // The UI loop must win over the ESP-SR feed/detect tasks (priority 5): it is
   // light (touch polling, a face frame every 66-125 ms) and they take the rest.
@@ -295,22 +308,33 @@ void setup() {
     else LOGF("config: %s (defaults)", config.error.c_str());
   }
   d.setBrightness(config.brightness);
+  stage("bsp+sd+config");
   Settings::begin();                    // volume, mic gain and dance settings from flash
+  stage("settings");
   Gimbal::begin(config.pitchHome);
   Recorder::begin();
   LOGF("mic: magnification %d, spk rate %lu", (int)M5.Mic.config().magnification, (unsigned long)M5.Speaker.config().sample_rate);
+  stage("gimbal+rec");
   Camera::begin();
+  stage("camera");
   VoiceCache::begin();
+  stage("voicecache");
   Speech::begin();
+  stage("speech");
   Proximity::begin();
   Personality::begin(&faceScreen);
+  stage("prox+pers");
   Net::begin();                         // Wi-Fi from the card's config, in the background
+  stage("net task");
   Leds::begin();
   MoveSense::begin();
   Dance::begin(&faceScreen);
+  stage("leds+imu+dance");
   Listen::begin();
+  stage("listen (sr)");
   TopSensor::begin();
 
+  stage("topsensor");
   shell.addScreen(&faceScreen);
   shell.addScreen(&recorderScreen);
   shell.addScreen(&interviewScreen);
@@ -323,6 +347,7 @@ void setup() {
   shell.addScreen(&logScreen);
   shell.setTier(Tier::Local);
   shell.begin(d);
+  stage("shell");
   M5.Speaker.tone(660, 80); delay(100); M5.Speaker.tone(880, 120);
   LOGF("ready: psram %u KB free, bat %d%%", (unsigned)(ESP.getFreePsram() / 1024), M5.Power.getBatteryLevel());
   Personality::event(Personality::Event::Boot);
@@ -363,6 +388,8 @@ static void serialConsole() {
         LOGF("status: net %s %s, ip %s, rssi %d, internal RAM free %u KB (before radio %u KB, min ever %u KB)", Net::stateName(), Net::ssidPlain(), Net::ip().c_str(), Net::rssi(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalFreeBefore() / 1024), (unsigned)(Net::internalMinEver() / 1024));
         LOGF("status: agent %s (%s)%s%s", Agent::stateName(), Agent::configured() ? (config.elevenApiKey.length() ? "id and key in config" : "id in config, no key") : "not configured", Agent::lastError()[0] ? ", last ended: " : "", Agent::lastError());
         LOGF("status: voice %s", VoiceCache::statusText());
+        LOGF("status: memory internal %u KB free (largest block %u KB, lowest ever %u KB), PSRAM %u KB free, TLS in PSRAM %u KB", (unsigned)(Mem::internalFree() / 1024),
+             (unsigned)(Mem::internalLargest() / 1024), (unsigned)(Net::internalMinEver() / 1024), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
         Log::printStats();
         break;
       }

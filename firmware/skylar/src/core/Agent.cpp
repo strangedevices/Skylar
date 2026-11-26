@@ -17,6 +17,7 @@
 #include "Recorder.h"
 #include "Settings.h"
 #include "VoiceCache.h"
+#include "Mem.h"
 
 namespace {
 using Agent::State;
@@ -279,19 +280,20 @@ void agentTask(void*) {
       char w[72]; snprintf(w, sizeof w, "could not connect (HTTP %d)", code);
       fail(w);
     } else {
-      LOGF("agent: socket open, internal RAM free %u KB", (unsigned)(Net::internalFreeNow() / 1024));
+      LOGF("agent: socket open, internal RAM free %u KB, TLS in PSRAM %u KB", (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
       char hello[] = "{\"type\":\"conversation_initiation_client_data\"}";   // on the stack: the transport masks the payload in place
       if (!sendText(hello, sizeof hello - 1)) fail("could not send");
     }
   }
-  static char up[4096];
+  static char* up = nullptr; constexpr size_t kUp = 4096;
+  if (!up) up = (char*)heap_caps_malloc(kUp, MALLOC_CAP_SPIRAM);
   int msgLen = 0; bool inMsg = false;
   while (run && !closed) {
     // Uplink: every finished microphone chunk goes up as one message.
     while (micTail != micHead && run && !closed) {
-      int n = snprintf(up, sizeof up, "{\"user_audio_chunk\":\"");
+      int n = snprintf(up, kUp, "{\"user_audio_chunk\":\"");
       size_t olen = 0;
-      mbedtls_base64_encode((unsigned char*)up + n, sizeof up - n - 4, &olen, (const unsigned char*)micChunks[micTail], kMicChunk * 2);
+      mbedtls_base64_encode((unsigned char*)up + n, kUp - n - 4, &olen, (const unsigned char*)micChunks[micTail], kMicChunk * 2);
       n += olen; up[n++] = '"'; up[n++] = '}';
       micTail = (micTail + 1) % kMicChunks;
       if (!sendText(up, n)) { fail("connection lost while sending"); break; }
@@ -302,7 +304,7 @@ void agentTask(void*) {
         JsonDocument d;
         if (r.id[0]) { d["type"] = "client_tool_result"; d["tool_call_id"] = r.id; d["result"] = r.text; d["is_error"] = r.isError; }
         else { d["type"] = "contextual_update"; d["text"] = r.text; }
-        int n = serializeJson(d, up, sizeof up);
+        int n = serializeJson(d, up, kUp);
         if (!sendText(up, n)) { fail("connection lost while sending"); break; }
       } }
     if (closed) break;
@@ -372,9 +374,10 @@ bool Agent::start(bool window) {
   if (!configured()) { strcpy(err, "no agent id in skylar.json"); LOGF("agent: %s", err); return false; }
   if (!Net::online()) { strcpy(err, "not online"); LOGF("agent: %s", err); return false; }
   if (Recorder::state() != Recorder::State::Idle) { strcpy(err, "audio is busy"); LOGF("agent: %s", err); return false; }
-  if (!down) {
-    down = (int16_t*)heap_caps_malloc(kDownSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    msg = (char*)heap_caps_malloc(kMsgCap, MALLOC_CAP_SPIRAM);
+  // The speech ring and message buffer (1.3 MB of PSRAM) are held only for the conversation.
+  if (!down) down = (int16_t*)heap_caps_malloc(kDownSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  if (!msg) msg = (char*)heap_caps_malloc(kMsgCap, MALLOC_CAP_SPIRAM);
+  if (!playBuf[0]) {
     for (auto& c : micChunks) c = (int16_t*)heap_caps_malloc(kMicChunk * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     for (auto& b : playBuf) b = (int16_t*)heap_caps_malloc(kPlayChunk * sizeof(int16_t), MALLOC_CAP_SPIRAM);
   }
@@ -411,6 +414,7 @@ void Agent::stop(const char* why) {
   uint32_t t0 = millis();
   while (taskAlive && millis() - t0 < 8000) delay(10);
   reapTask();
+  if (!taskAlive) { heap_caps_free(down); heap_caps_free(msg); down = nullptr; msg = nullptr; }   // the task is gone: nothing else touches them
   M5.Mic.end();
   M5.Speaker.begin();                              // the rest of Skylar expects the speaker ready
   M5.Speaker.setVolume(Settings::volume());

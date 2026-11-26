@@ -40,7 +40,9 @@ void dropFiles() { if (cur) cur.close(); fqCount = 0; }
 void feedFiles() {
   if (!cur && fqCount > 0) { cur = SD.open(fq[fqHead], FILE_READ); fqHead = (fqHead + 1) % 4; --fqCount; }
   if (!cur) return;
-  static int16_t tmp[2048];
+  static int16_t* tmp = nullptr;
+  if (!tmp) tmp = (int16_t*)heap_caps_malloc(2048 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  if (!tmp) { cur.close(); return; }
   for (int pass = 0; pass < 2; ++pass) {
     size_t space = kRingSamples - 1 - available();
     size_t n = std::min<size_t>(std::min<size_t>(2048, space), cur.available() / 2);

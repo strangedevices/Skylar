@@ -440,3 +440,41 @@ captured windows with `R:` against edited phrase lists (`C:`) and thresholds
   connection to close before opening its own.
 - The fetch task only fills a PSRAM buffer; the main loop writes the card
   in 16 KB slices.
+
+## Internal RAM, 26 Nov 2026 (`core/Mem`)
+Measured after each start-up stage (`ram:` lines in the log at boot): about
+219 KB free once the board, card and config are up; Pico speech takes 9 KB,
+speech recognition about 48 KB (now about 30 KB), the Wi-Fi driver 54 KB and
+joining a network a few more.
+
+| Free internal RAM | Before | After |
+|---|---|---|
+| Online, idle | 76 KB | 106 KB |
+| Conversation open (one TLS socket) | 25 KB, lows of 8 KB | 87-92 KB |
+| Free PSRAM, idle / in a conversation | 1.9 MB / 0.45 MB | 2.5 MB / 1.0 MB |
+
+What changed:
+- **The TLS library's allocator is replaced at start-up**
+  (`mbedtls_platform_set_calloc_free`). The prebuilt core takes every TLS
+  allocation from internal RAM, including two 16 KB record buffers per
+  connection. Allocations of 1 KB or more now go to PSRAM: a connection
+  costs about 11 KB of internal RAM and 36 KB of PSRAM, not 48 KB internal.
+  No custom-built core is needed, which the earlier notes here assumed.
+  Handshakes and conversations run as before.
+- The three speech-recognition task stacks (18 KB) are in PSRAM. A replayed
+  "what time is it" is still recognised with the same timing.
+- A few fixed buffers (the agent's uplink message, the cached-phrase reader,
+  the phrase table) moved from static internal RAM to PSRAM.
+- The agent's speech ring and message buffer (1.3 MB of PSRAM) and the voice
+  cache's download buffer (0.5 MB) are held only while in use.
+- Not changed: the Wi-Fi driver's 54 KB. Arduino already selects dynamic
+  buffers; the rest is fixed in the prebuilt libraries.
+
+A second secure connection during a conversation now fits (about 11 KB),
+which is what uploading a photo to the agent needs. The largest free
+internal block is about 31 KB, so anything wanting one large internal
+allocation is still limited by fragmentation, not by the total.
+
+Seen once: right after a conversation ended, servo power coming back
+registered as a tap on the head and started another conversation. Attention
+is now ignored for 1.5 s after a conversation ends.

@@ -88,7 +88,8 @@ void netTask(void*) {
     if (config.wifi.empty()) { set(State::NoConfig); vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
     if (WiFi.status() != WL_CONNECTED) {
       if (st == State::Connected || st == State::Online) LOGF("net: connection lost");
-      WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(false); WiFi.setSleep(true);
+      { uint32_t b = internalFree(); WiFi.mode(WIFI_STA); LOGF("ram: wifi driver   %u KB free (%d KB)", (unsigned)(internalFree() / 1024), (int)((int32_t)internalFree() - (int32_t)b) / 1024); }
+      WiFi.setAutoReconnect(false); WiFi.setSleep(true);
       if (!joinConfigured()) {
         set(State::Failed);
         for (uint32_t waited = 0; waited < retryMs && wantOn; waited += 500) vTaskDelay(pdMS_TO_TICKS(500));
