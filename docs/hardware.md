@@ -532,3 +532,13 @@ conversation. The network task spends its time blocked in send, so it barely rea
 Bench hooks: `G:<wav>` makes the next conversation hear a 16 kHz mono WAV from the card in place of the
 room, 1.5 s after each time it starts listening (three times at most), so spoken conversations can be
 tested unattended. `G:trace` logs every message received.
+
+Internal RAM fell about 0.4 KB with every conversation (104 to 100 KB over ten). Two leaks in the
+conversation task, both fixed: the task ends by suspending itself, so a heap string on its stack (the
+signed address) was never destroyed, and `esp_transport_destroy` on the WebSocket layer does not destroy
+the TLS layer under it. Ten conversations in a row now leave free internal RAM unchanged at 103 KB.
+
+The top sensor's plain tap is no longer used. With nobody touching it, the log shows clicks of
+intensity 2 lasting 240 to 360 ms a few seconds after servo power returns, and each one used to open a
+conversation. Swipes and a firm hold remain. One phantom "swipe backward" (travel -1.00, 3 zones, 505 ms)
+was also logged in the same conditions: swipes are more resistant, not immune.

@@ -441,7 +441,9 @@ void loop() {
 
   // ---- Senses ----
   t0 = micros();
-  // Top touch sensor: tap = attention; swipe front to back = look up; back to front or hold = look down.
+  // Top touch sensor: swipe front to back = look up; back to front or a firm hold = look down.
+  // A plain tap does nothing: the sensor reports phantom taps whenever the head is driven,
+  // tipped back or the servo supply switches, and each one opened a (paid) conversation.
   auto topEv = TopSensor::update(now);
   if (Interview::sensesSuspended()) topEv = TopSensor::Event::None;   // suspended for the interview countdown and pose
   // With the head tipped right back for an interview the top sensor gives weak
@@ -449,9 +451,9 @@ void loop() {
   if (Interview::step() == Interview::Step::Recording && topEv != TopSensor::Event::None && TopSensor::lastMax() < 3) {
     topEv = TopSensor::Event::None;
   }
-  if (topEv != TopSensor::Event::None) Personality::noteActivity();
+  if (topEv != TopSensor::Event::None && topEv != TopSensor::Event::Click) Personality::noteActivity();
   switch (topEv) {
-    case TopSensor::Event::Click: raiseAttention("top tap"); break;
+    case TopSensor::Event::Click: break;
     case TopSensor::Event::SwipeForward: if (!Dance::active()) Gimbal::nudgePitch(+10); break;
     case TopSensor::Event::SwipeBackward: if (!Dance::active()) Gimbal::nudgePitch(-10); break;
     case TopSensor::Event::Hold:

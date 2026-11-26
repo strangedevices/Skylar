@@ -305,7 +305,11 @@ String signedPath() {
   return out;
 }
 
-void agentTask(void*) {
+// The whole conversation. A function of its own so that everything it holds
+// (the signed address is a heap string) is released when it returns: the task
+// below never returns, it is suspended and deleted, and nothing on its stack
+// would be destroyed.
+void agentRun() {
   for (int i = 0; i < 60 && VoiceCache::fetching(); ++i) vTaskDelay(pdMS_TO_TICKS(50));   // one secure connection at a time
   String path;
   if (config.elevenApiKey.length()) path = signedPath();
@@ -401,8 +405,14 @@ void agentTask(void*) {
     if (inMsg && msgLen > 0) { msg[msgLen] = 0; uint32_t th = millis(); handleMessage(msg, msgLen); uint32_t d = millis() - th; if (d > tHandleMax) tHandleMax = d; }
     msgLen = 0; inMsg = false;
   }
-  if (ws) { esp_transport_close(ws); esp_transport_destroy(ws); ws = nullptr; ssl = nullptr; }
+  // Destroying the WebSocket layer does not destroy the TLS layer under it.
+  if (ws) { esp_transport_close(ws); esp_transport_destroy(ws); ws = nullptr; }
+  if (ssl) { esp_transport_destroy(ssl); ssl = nullptr; }
   if (!closed) fail("");
+}
+
+void agentTask(void*) {
+  agentRun();
   taskAlive = false;
   vTaskSuspend(nullptr);                           // its stack is in PSRAM: the main loop deletes it
 }

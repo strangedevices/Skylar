@@ -47,7 +47,6 @@ Left from the Face goes to the Log.
 
 Skylar is not a wake-word device. It comes to attention on:
 
-- a tap on the top of the head;
 - a tap in the middle of the face;
 - a hand within about 12 cm of the front for a quarter of a second (Face
   screen only, and not while the screen is being touched).
@@ -143,7 +142,7 @@ For two people facing each other across Skylar.
    turns 90 degrees and tips straight up, so one microphone faces each
    person.
 5. A stereo recording into a session folder ending `-interview`, until
-   stopped by the button, a firm tap on the head or a hand close in.
+   stopped by the button, a firm hold on the head or a hand close in.
 6. The head returns to centre.
 
 ## 7. Gimbal
@@ -211,7 +210,7 @@ microphone and speaker cannot run together on this board.
    the microphone is not sent while the agent speaks, and a tap or a close
    approach interrupts. See hardware.md. **ElevenLabs is built** (25 Nov):
    the Face screen's talk button starts a conversation and ends it; a tap
-   on the head or face cuts the agent's reply short. The agent, its voice
+   on the face cuts the agent's reply short. The agent, its voice
    and its prompt are set up on the ElevenLabs side; the card holds only
    the agent id and key. Every local
    voice command is also an action the agent can ask for, through one
@@ -242,3 +241,5 @@ microphone and speaker cannot run together on this board.
   tried was damaged.
 - Richer low-battery behaviour.
 - NFC, IR and BLE are present in the hardware and unused.
+
+The top sensor's plain tap is not used (26 Nov): it fired by itself too often. Swipes and a firm hold remain.
