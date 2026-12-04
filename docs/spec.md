@@ -30,7 +30,7 @@ belong to the current screen.
 
 | # | Screen | What it does |
 |---|---|---|
-| 1 | Face (default) | The Oni face: eyes that look and widen, blink, mouth that follows speech, purple hair. Tap the middle for attention; touch elsewhere to turn the head. Buttons: lock, sleep, talk (starts or ends a conversation with the online agent), snap |
+| 1 | Face (default) | The Oni face: eyes that look and widen, blink, mouth that follows speech, purple hair. Tap the middle for attention; touch elsewhere to turn the head. Buttons: talk (starts or ends a conversation with the online agent) and sleep on the left, lock and snap on the right |
 | 2 | Recorder | 16 kHz mono WAV to the card, optional image grab every 5/15/60 s, snap, play |
 | 3 | Interview | Guided two-person stereo recording (section 6) |
 | 4 | Dance | Start and stop a dance by touch; speed slow/normal/fast; voice on/off |
