@@ -1,4 +1,7 @@
 #include "Personality.h"
+#include "Eyes.h"
+#include "Memory.h"
+#include "VoiceCache.h"
 #include "Clock.h"
 #include <M5StackChan.h>
 #include "Log.h"
@@ -309,7 +312,8 @@ void Personality::update(uint32_t now, bool onFace, bool busy, bool dancing) {
         sector[idx] = Proximity::raw(); sectorAt[idx] = now;
         LOGF("look: yaw %d pitch %d prox %d", Gimbal::yaw(), Gimbal::pitch(), Proximity::raw());
         // Every so often keep a picture of what was seen, if nothing is close.
-        if (!Proximity::noticed() && (lastLookPhoto == 0 || now - lastLookPhoto >= kLookPhotoEveryMs)) {
+        // Not while a network job is running: the camera loses frames then, and the job's upload has timed out.
+      if (!Proximity::noticed() && !Eyes::busy() && !VoiceCache::fetching() && !Memory::fetching() && (lastLookPhoto == 0 || now - lastLookPhoto >= kLookPhotoEveryMs)) {
           lastLookPhoto = now;
           SD.mkdir("/skylar/images");
           char path[64]; auto dt = Clock::now();

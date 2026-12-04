@@ -37,6 +37,6 @@ void actionResult(const char* id, const char* text, bool isError = false);
 void context(const char* text);
 // Bench: the next conversation hears this 16 kHz mono WAV from the card instead of the room,
 // a second and a half after each time it starts listening (three times at most). "" turns it off.
-void setReplay(const char* wavPath);
+void setReplay(const char* wavPath, int times = 3);
 void setTrace(bool on);            // log every message received
 }

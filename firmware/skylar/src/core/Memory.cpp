@@ -36,6 +36,11 @@ Session* sessions = nullptr;
 int nSessions = 0;
 int nFacts = 0;
 bool ready = false;
+constexpr char kSeenDir[] = "/skylar/memory/seen";
+constexpr int kMaxSeen = 3000;
+struct Seen { char stamp[16]; };            // the photo's own time, sorted oldest first
+Seen* seenList = nullptr;
+int nSeen = 0;
 
 // ---- time ----
 time_t epochOf(int y, int mo, int d, int h, int mi, int s) {
@@ -288,12 +293,17 @@ int purgeCount(bool doIt) {
     ++n;
     if (doIt) dropSession(i);
   }
+  for (int i = nSeen - 1; i >= 0; --i) {
+    if (daysAgo(seenList[i].stamp) <= keep) continue;
+    ++n;
+    if (doIt) { char p[64]; snprintf(p, sizeof p, "%s/%s.txt", kSeenDir, seenList[i].stamp); SD.remove(p); for (int k = i; k < nSeen - 1; ++k) seenList[k] = seenList[k + 1]; --nSeen; }
+  }
   return n;
 }
 }  // namespace
 
 void Memory::begin() {
-  SD.mkdir(kDir); SD.mkdir(kSessDir);
+  SD.mkdir(kDir); SD.mkdir(kSessDir); SD.mkdir(kSeenDir);
   File d = SD.open(kSessDir);
   if (!d) { LOGF("memory: no card, nothing will be remembered"); return; }
   d.close();
@@ -302,6 +312,17 @@ void Memory::begin() {
   if (!sessions || !jobSum) return;
   uint32_t t0 = millis();
   scan();
+  seenList = (Seen*)heap_caps_calloc(kMaxSeen, sizeof(Seen), MALLOC_CAP_SPIRAM);
+  if (seenList) {
+    File sd = SD.open(kSeenDir);
+    for (File f = sd ? sd.openNextFile() : File(); f; f = sd.openNextFile()) {
+      const char* nm = f.name(); const char* slash = strrchr(nm, '/'); if (slash) nm = slash + 1;
+      if (strlen(nm) != 19 || strcmp(nm + 15, ".txt") || nSeen >= kMaxSeen) continue;
+      memcpy(seenList[nSeen].stamp, nm, 15); seenList[nSeen].stamp[15] = 0; ++nSeen;
+    }
+    if (sd) sd.close();
+    std::sort(seenList, seenList + nSeen, [](const Seen& a, const Seen& b) { return strcmp(a.stamp, b.stamp) < 0; });
+  }
   nFacts = countFacts();
   ready = true;
   nextTry = millis() + kFirstTryMs;
@@ -316,8 +337,8 @@ void Memory::setAllowed(bool on) { allowed = on; }
 const char* Memory::statusText() {
   static char s[112];
   int pending = 0; for (int i = 0; i < nSessions; ++i) if (sessions[i].state == Pending) ++pending;
-  snprintf(s, sizeof s, "%d conversations (%d without a summary), %d notes, profile %s, purge after %d days",
-           nSessions, pending, nFacts, SD.exists(kProfile) ? "present" : "not set", Settings::memoryDays());
+  snprintf(s, sizeof s, "%d conversations (%d without a summary), %d notes, %d things seen, profile %s, purge after %d days",
+           nSessions, pending, nFacts, nSeen, SD.exists(kProfile) ? "present" : "not set", Settings::memoryDays());
   return s;
 }
 
@@ -439,6 +460,12 @@ size_t Memory::context(char* out, size_t n) {
     char title[96], sum[1000], w[48];
     readSummary(stamp, title, sizeof title, sum, sizeof sum); whenText(stamp, w, sizeof w);
     o.add("Your last conversation was %s (%s): %s ", w, title, sum);
+  }
+  if (nSeen > 0) {
+    char w[48], d[400]; whenText(seenList[nSeen - 1].stamp, w, sizeof w);
+    char p[64]; snprintf(p, sizeof p, "%s/%s.txt", kSeenDir, seenList[nSeen - 1].stamp);
+    File sf = SD.open(p, FILE_READ);
+    if (sf) { sf.readStringUntil('\n'); size_t k = sf.read((uint8_t*)d, sizeof d - 1); d[k] = 0; sf.close(); tidy(d); o.add("The last thing you saw through your camera, %s: %s ", w, d); }
   }
   o.add("Use the skylar_memory tool to keep something or to look up older conversations.");
   return o.k;
@@ -653,3 +680,72 @@ int Memory::purge() {
   LOGF("memory: purged %d conversations older than %d days", n, Settings::memoryDays());
   return n;
 }
+
+// ---- things seen ----
+namespace {
+// A photo's own time from its file name (look_20261126_130533.jpg), else now.
+void seenStamp(const char* photoPath, char* stamp) {
+  const char* nm = strrchr(photoPath, '/'); nm = nm ? nm + 1 : photoPath;
+  for (const char* p = nm; *p; ++p) {
+    int digits = 0; while (isdigit((uint8_t)p[digits])) ++digits;
+    if (digits == 8 && p[8] && isdigit((uint8_t)p[9])) {
+      int t = 0; while (isdigit((uint8_t)p[9 + t])) ++t;
+      if (t == 6) { memcpy(stamp, p, 8); stamp[8] = '-'; memcpy(stamp + 9, p + 9, 6); stamp[15] = 0; return; }
+    }
+    if (digits) p += digits - 1;
+  }
+  auto dt = Clock::now();
+  snprintf(stamp, 16, "%04d%02d%02d-%02d%02d%02d", dt.date.year % 10000, dt.date.month % 100, dt.date.date % 100, dt.time.hours % 100, dt.time.minutes % 100, dt.time.seconds % 100);
+}
+bool readSeen(const char* stamp, char* out, size_t n) {
+  char p[64]; snprintf(p, sizeof p, "%s/%s.txt", kSeenDir, stamp);
+  File f = SD.open(p, FILE_READ);
+  out[0] = 0;
+  if (!f) return false;
+  f.readStringUntil('\n');                                   // the photo's path
+  size_t k = f.read((uint8_t*)out, n - 1); out[k] = 0; f.close();
+  tidy(out); while (k && out[k - 1] == ' ') out[--k] = 0;
+  return k > 0;
+}
+}  // namespace
+
+void Memory::seen(const char* photoPath, const char* text) {
+  if (!ready || !seenList || !text || !text[0]) return;
+  char stamp[16]; seenStamp(photoPath, stamp);
+  char p[64]; snprintf(p, sizeof p, "%s/%s.txt", kSeenDir, stamp);
+  SD.remove(p);
+  File f = SD.open(p, FILE_WRITE);
+  if (!f) { LOGF("memory: cannot write %s", p); return; }
+  f.printf("%s\n%s\n", photoPath, text);
+  f.close();
+  int at = 0; while (at < nSeen && strcmp(seenList[at].stamp, stamp) < 0) ++at;
+  if (at < nSeen && !strcmp(seenList[at].stamp, stamp)) return;          // described again: same entry
+  if (nSeen >= kMaxSeen) return;
+  for (int k = nSeen; k > at; --k) seenList[k] = seenList[k - 1];
+  strcpy(seenList[at].stamp, stamp); ++nSeen;
+}
+
+bool Memory::seenFor(const char* photoPath, char* out, size_t n) {
+  if (!ready) { out[0] = 0; return false; }
+  char stamp[16]; seenStamp(photoPath, stamp);
+  return readSeen(stamp, out, n);
+}
+
+size_t Memory::recallSeen(int days, char* out, size_t n) {
+  Out o(out, n);
+  if (!ready) { o.add("the memory card is not available"); return o.k; }
+  int shown = 0;
+  for (int i = nSeen - 1; i >= 0 && o.room() > 120; --i) {
+    if (days >= 0 && daysAgo(seenList[i].stamp) != days) continue;
+    if (days < 0 && shown >= 6) break;
+    char w[48], d[420];
+    if (!readSeen(seenList[i].stamp, d, sizeof d)) continue;
+    whenText(seenList[i].stamp, w, sizeof w);
+    o.add("%s: %s\n", w, d);
+    ++shown;
+  }
+  if (!shown) o.add(days >= 0 ? "nothing seen is remembered from that day" : "you have not looked at anything yet");
+  return o.k;
+}
+
+bool Memory::fetching() { return job == JRequested; }

@@ -25,6 +25,7 @@
 #include "core/Agent.h"
 #include "core/Mem.h"
 #include "core/Memory.h"
+#include "core/Eyes.h"
 #include "core/Archive.h"
 #include "core/VoiceCache.h"
 #include "core/Settings.h"
@@ -130,9 +131,21 @@ static void bodyState(char* out, size_t n) {
   static const char* kZone[] = {"nothing within 20 cm", "something 10 to 20 cm away", "something 5 to 10 cm away", "something closer than 5 cm"};
   int light = Proximity::ambient();
   auto dt = Clock::now();
+  // With the range sensor fitted the agent gets the measured distance, not a zone: the zones stop at
+  // 20 cm and leave out anything that has stood still for a minute, which is right for deciding
+  // whether someone wants attention and wrong for answering "how close is that?".
+  char front[200];
+  if (Range::ok()) {
+    int mm = Range::mm();
+    if (mm < 0) snprintf(front, sizeof front, "your distance sensor finds nothing within about 2 metres straight ahead");
+    else if (mm < 100) snprintf(front, sizeof front, "your distance sensor measures something %d millimetres away, right in front of you", mm);
+    else snprintf(front, sizeof front, "your distance sensor measures the nearest thing straight ahead at %d centimetres", (mm + 5) / 10);
+    size_t k = strlen(front);
+    snprintf(front + k, sizeof front - k, " (the sensor is on the left of your head and sees a narrow cone where your face points, so it misses things off to the side)");
+  } else snprintf(front, sizeof front, "%s", kZone[(int)Proximity::zone()]);
   snprintf(out, n, "Head yaw %d degrees (0 is straight ahead, positive is your left), pitch %d degrees (resting %d; 5 looks down, 85 looks straight up). "
            "In front of your face: %s. The room is %s. Your screen shows the %s page. Battery %d percent, %s. Local time %02d:%02d. Volume %d of 255.",
-           Gimbal::yaw(), Gimbal::pitch(), Gimbal::pitchHome(), kZone[(int)Proximity::zone()], light < 60 ? "dark" : (light < 300 ? "dim" : "bright"),
+           Gimbal::yaw(), Gimbal::pitch(), Gimbal::pitchHome(), front, light < 60 ? "dark" : (light < 300 ? "dim" : "bright"),
            shell.current() ? shell.current()->name() : "?", (int)M5.Power.getBatteryLevel(), Personality::onUsbPower() ? "on USB power" : "running on battery",
            dt.time.hours, dt.time.minutes, Settings::volume());
 }
@@ -147,6 +160,45 @@ static void deviceStatus(char* out, size_t n) {
            Net::online() ? "online" : "not online", rssi, rssi > -60 ? "strong" : (rssi > -75 ? "fair" : "weak"), Net::timeSynced() ? "set from the network" : "not synced",
            photos, recs, VoiceCache::statusText(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(ESP.getFreePsram() / 1024),
            (unsigned long)(millis() / 60000), (int)M5.Power.getBatteryLevel(), Personality::onUsbPower() ? "on USB power" : "running on battery");
+}
+
+// ---- Eyes: photos into words (core/Eyes). Who asked decides where the answer goes. ----
+enum { kEyesBackground = 1, kEyesSerial = 2, kEyesAgent = 3 };
+static char eyesCallId[72] = "";            // the agent's tool call waiting for a description
+static bool eyesAsked = false;              // the request carried a question: the answer is not a general description
+static char eyesPending[96] = "";           // newest photo not yet described (background)
+
+static bool eyesStart(const char* path, const char* question, int who) {
+  if (!Eyes::describe(path, question, who)) return false;
+  eyesAsked = question && question[0];
+  if (!strcmp(path, eyesPending)) eyesPending[0] = 0;
+  return true;
+}
+// The most recent photo: this run's, else the newest image on the card.
+static bool newestPhoto(char* out, size_t n) {
+  if (Camera::lastSaved()[0]) { strncpy(out, Camera::lastSaved(), n - 1); out[n - 1] = 0; return true; }
+  if (Archive::lastScanMs() == 0) Archive::rescan();
+  for (auto& it : Archive::items()) if (it.kind == Archive::Kind::Image) { strncpy(out, it.path, n - 1); out[n - 1] = 0; return true; }
+  return false;
+}
+// The agent's skylar_eyes tool. Looking takes a few seconds: the result is sent when the description arrives.
+static void eyesAction(const Agent::Call& c, char* big, size_t bigLen) {
+  Personality::noteActivity();
+  if (!strcmp(c.action, "recently_seen")) { Memory::recallSeen(c.days, big, bigLen); Agent::actionResult(c.id, big); return; }
+  if (!Eyes::configured()) { Agent::actionResult(c.id, "your eyes are not set up, so you cannot describe photos yet", true); return; }
+  if (Eyes::busy()) { Agent::actionResult(c.id, "you are still working out the last photo: try again in a few seconds", true); return; }
+  char path[96] = "";
+  if (!strcmp(c.action, "look_now")) {
+    uint32_t before = Camera::savedCount();
+    Recorder::grabNow();
+    if (Camera::savedCount() == before) { Agent::actionResult(c.id, "the camera did not give a photo", true); return; }
+    strncpy(path, Camera::lastSaved(), sizeof path - 1);
+  } else if (!strcmp(c.action, "last_photo")) {
+    if (!newestPhoto(path, sizeof path)) { Agent::actionResult(c.id, "there are no photos yet", true); return; }
+    if (!c.text[0] && Memory::seenFor(path, big, bigLen)) { Agent::actionResult(c.id, big); return; }
+  } else { Agent::actionResult(c.id, "unknown eyes action", true); return; }
+  if (!eyesStart(path, c.text, kEyesAgent)) { Agent::actionResult(c.id, "could not send the photo to be described", true); return; }
+  strncpy(eyesCallId, c.id, sizeof eyesCallId - 1);
 }
 
 // Local actions asked for by the online agent. Head moves need servo power,
@@ -182,7 +234,7 @@ static void agentAction(const char* id, const char* action) {
     snprintf(t, sizeof t, "%04d-%02d-%02d %02d:%02d local time", dt.date.year, dt.date.month, dt.date.date, dt.time.hours, dt.time.minutes);
     Agent::actionResult(id, t); return;
   }
-  if (!strcmp(action, "get_body_state")) { char t[420]; bodyState(t, sizeof t); Agent::actionResult(id, t); return; }
+  if (!strcmp(action, "get_body_state")) { char t[700]; bodyState(t, sizeof t); Agent::actionResult(id, t); return; }
   if (!strcmp(action, "get_status")) { char t[420]; deviceStatus(t, sizeof t); Agent::actionResult(id, t); return; }
   if (!strcmp(action, "open_network")) { shell.goToScreen(&networkScreen); Agent::actionResult(id, "done"); return; }
   if (!strcmp(action, "check_battery")) {
@@ -326,6 +378,7 @@ void setup() {
   stage("voicecache");
   Memory::begin();
   stage("memory");
+  Eyes::begin();
   Speech::begin();
   stage("speech");
   Proximity::begin();
@@ -400,6 +453,7 @@ static void serialConsole() {
         LOGF("status: voice %s", VoiceCache::statusText());
         if (Range::ok()) LOGF("status: range %d mm (ToF on port A, %lu readings)", Range::mm(), (unsigned long)Range::readings());
         LOGF("status: remembers %s", Memory::statusText());
+        LOGF("status: eyes %s", Eyes::statusText());
         LOGF("status: memory internal %u KB free (largest block %u KB, lowest ever %u KB), PSRAM %u KB free, TLS in PSRAM %u KB", (unsigned)(Mem::internalFree() / 1024),
              (unsigned)(Mem::internalLargest() / 1024), (unsigned)(Net::internalMinEver() / 1024), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
         Log::printStats();
@@ -432,8 +486,22 @@ static void serialConsole() {
       case 'A': { String v = arg(); if (v.length()) Proximity::setAttentionCount(v.toInt()); break; }
       case 'N': { String v = arg(); if (v.length()) Proximity::setNoticeCount(v.toInt()); break; }
       case 'X': { String v = arg(); if (v.length()) dumpBase64(v.c_str()); break; }
-      case 'G': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Agent::setTrace(tr); LOGF("agent trace %d", (int)tr); } else Agent::setReplay(v.c_str()); break; }   // G:<wav> the agent hears this file; G:trace logs every message
+      case 'G': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Agent::setTrace(tr); LOGF("agent trace %d", (int)tr); } else if (v.startsWith("text:")) { String s = v.substring(5); char p[64]; VoiceCache::want(s.c_str()); if (VoiceCache::find(s.c_str(), p, sizeof p)) Agent::setReplay(p, 1); else LOGF("agent: that sentence is being fetched as speech, send it again in a few seconds"); } else Agent::setReplay(v.c_str()); break; }   // G:<wav> the agent hears this file; G:trace logs every message
       case 'I': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Range::setTrace(tr); } else Range::scan(); break; }   // I scans PORT.A; I:trace logs the ToF distance
+      case 'E': {                                                                          // E status | E:id:<agent id> | E:bg:0|1 | E:look[:question] | E:last[:question] | E:seen
+        String v = arg();
+        if (v.startsWith("id:")) Eyes::setAgentId(v.substring(3).c_str());
+        else if (v.startsWith("bg:")) Eyes::setBackground(v.substring(3).toInt() != 0);
+        else if (v.startsWith("look") || v.startsWith("last")) {
+          char path[96] = ""; String q = v.length() > 5 ? v.substring(5) : String();
+          if (v.startsWith("look")) { uint32_t before = Camera::savedCount(); Recorder::grabNow(); if (Camera::savedCount() != before) strncpy(path, Camera::lastSaved(), sizeof path - 1); }
+          else newestPhoto(path, sizeof path);
+          if (!path[0]) LOGF("eyes: no photo");
+          else if (!eyesStart(path, q.c_str(), kEyesSerial)) LOGF("eyes: not started (%s)", Eyes::statusText());
+        } else if (v == "seen") { static char* t = nullptr; if (!t) t = (char*)heap_caps_malloc(2300, MALLOC_CAP_SPIRAM); if (t) { Memory::recallSeen(-1, t, 2300); Serial.println("--- seen ---"); for (size_t i = 0, n = strlen(t); i < n; i += 64) { Serial.write((const uint8_t*)t + i, std::min<size_t>(64, n - i)); delay(4); } Serial.println("--- end ---"); } }
+        else LOGF("eyes: %s", Eyes::statusText());
+        break;
+      }
       case 'M': Memory::console(arg()); break;                                             // M:list and friends: what Skylar remembers
       case 'D': Serial.println("--- /skylar ---"); listTree("/skylar", 0); Serial.println("--- end ---"); break;
       default: break;
@@ -537,8 +605,27 @@ void loop() {
       if (!big) big = (char*)heap_caps_malloc(kBig, MALLOC_CAP_SPIRAM);
       while (Agent::pollCall(c)) {
         if (!strcmp(c.tool, "skylar_memory") && big) { Personality::noteActivity(); bool ok = Memory::tool(c.action, c.text, c.days, big, kBig); Agent::actionResult(c.id, big, !ok); }
+        else if (!strcmp(c.tool, "skylar_eyes") && big) eyesAction(c, big, kBig);
         else agentAction(c.id, c.action);
       }
+      // Eyes: a new photo in the images folder waits to be described; a finished description goes to whoever asked.
+      { static uint32_t photosSeen = 0, lastBackground = 0;
+        if (Camera::savedCount() != photosSeen) { photosSeen = Camera::savedCount(); if (!strncmp(Camera::lastSaved(), "/skylar/images/", 15)) strncpy(eyesPending, Camera::lastSaved(), sizeof eyesPending - 1); }
+        int who; bool ok; char epath[96];
+        if (big && Eyes::poll(who, ok, big, kBig, epath, sizeof epath)) {
+          if (ok && !eyesAsked) Memory::seen(epath, big);
+          // A background description that failed (one did when the camera started mid-upload) gets one more try later.
+          { static char retried[96] = ""; if (!ok && who == kEyesBackground && strcmp(retried, epath)) { strncpy(retried, epath, sizeof retried - 1); strncpy(eyesPending, epath, sizeof eyesPending - 1); } }
+          if (who == kEyesAgent && eyesCallId[0]) { Agent::actionResult(eyesCallId, big, !ok); eyesCallId[0] = 0; }
+          if (who == kEyesSerial) { Serial.println("--- eyes ---"); for (size_t i = 0, n = strlen(big); i < n; i += 64) { Serial.write((const uint8_t*)big + i, std::min<size_t>(64, n - i)); delay(4); } Serial.println("\n--- end ---"); }
+        }
+        if (!Agent::active()) eyesCallId[0] = 0;
+        if (eyesPending[0] && Eyes::background() && Eyes::configured() && !Eyes::busy() && Net::online() && !Agent::active() && !Listen::isListening() &&
+            Recorder::state() == Recorder::State::Idle && !Camera::isLive() && (lastBackground == 0 || millis() - lastBackground > 60000)) {
+          // Already described (someone asked about it first): nothing to do.
+          if (!Memory::seenFor(eyesPending, big, kBig) && eyesStart(eyesPending, "", kEyesBackground)) lastBackground = millis();
+          eyesPending[0] = 0;
+        } }
       // Once connected, tell the agent what it remembers.
       static Agent::State before = Agent::State::Idle;
       auto cur = Agent::state();
@@ -551,7 +638,7 @@ void loop() {
     auto as = Agent::state();
     // Once connected, tell the agent where it is: it cannot see its own body.
     if (was == Agent::State::Connecting && as != Agent::State::Idle && as != Agent::State::Connecting) {
-      char t[420]; int k = snprintf(t, sizeof t, "Your robot body right now. "); bodyState(t + k, sizeof t - k); Agent::context(t);
+      char t[700]; int k = snprintf(t, sizeof t, "Your robot body right now. "); bodyState(t + k, sizeof t - k); Agent::context(t);
     }
     if (as != was) {
       if (was != Agent::State::Idle && as == Agent::State::Idle && Agent::lastError()[0]) {

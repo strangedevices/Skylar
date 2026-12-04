@@ -55,6 +55,9 @@ camera_fb_t* Camera::grab() {
 
 void Camera::give(camera_fb_t* fb) { if (fb) esp_camera_fb_return(fb); }
 
+namespace { char lastPath[96] = ""; uint32_t nSaved = 0; }
+const char* Camera::lastSaved() { return lastPath; }
+uint32_t Camera::savedCount() { return nSaved; }
 bool Camera::saveJpeg(const char* path, int quality) {
   camera_fb_t* fb = grab();
   if (!fb) return false;
@@ -68,5 +71,6 @@ bool Camera::saveJpeg(const char* path, int quality) {
   if (f) f.close();
   free(jpg);
   if (!wrote) LOGF("camera: write failed %s", path);
+  else { strncpy(lastPath, path, sizeof lastPath - 1); ++nSaved; }
   return wrote;
 }

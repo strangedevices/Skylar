@@ -1,0 +1,8 @@
+{
+  "name": "Skylar eyes",
+  "language": "en",
+  "llm": {
+    "llm": "gemini-3.5-flash-lite",
+    "temperature": 0.2
+  }
+}

@@ -15,4 +15,6 @@ bool isLive();
 camera_fb_t* grab();                        // caller must call give() after use
 void give(camera_fb_t* fb);
 bool saveJpeg(const char* path, int quality = 80);
+const char* lastSaved();                    // path of the most recent photo written this run, "" if none
+uint32_t savedCount();                      // photos written this run
 }

@@ -9,6 +9,7 @@
 #   agent/agent.json          name, first message, language, model, voice, turn-taking
 #   agent/skylar_action.json  the client tool Skylar's firmware answers: body, screen, sound
 #   agent/skylar_memory.json  the client tool for Skylar's memory card
+#   agent/skylar_eyes.json    the client tool that has a photo described (the describing is done by a second agent: scripts/eyes.ps1)
 #
 # The list of actions in skylar_action is taken from the firmware (kActs in
 # firmware/skylar/src/main.cpp) on every deploy, so the two cannot drift.
@@ -27,7 +28,7 @@ $dir = Join-Path $root 'agent'
 $backupDir = Join-Path $root 'secrets/agent'
 $api = 'https://api.elevenlabs.io/v1/convai'
 $toolName = 'skylar_action'
-$toolNames = @('skylar_action', 'skylar_memory')
+$toolNames = @('skylar_action', 'skylar_memory', 'skylar_eyes')
 
 # ---- key and agent id ------------------------------------------------------
 $envFile = Join-Path $root 'secrets/elevenlabs.env'

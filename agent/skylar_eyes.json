@@ -1,0 +1,32 @@
+{
+  "type": "client",
+  "name": "skylar_eyes",
+  "description": "Skylar's eyesight. You cannot see pictures yourself: this tool has a photo from your camera described to you in words, which takes about six seconds. look_now: take a photo of what is in front of you right now and get it described (use it for \"what can you see?\", \"look at this\", \"who is here?\"). last_photo: the most recent photo already taken. For either, put a specific question in the question field when the person asked one (\"what colour is the mug?\"), otherwise leave it empty for a general description. recently_seen: what you saw in earlier photos, newest first; give days_ago for a particular day. Describe what you are told as your own sight, briefly, and never claim to see more than the description says.",
+  "response_timeout_secs": 25,
+  "parameters": {
+    "type": "object",
+    "required": [
+      "action"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "What to do.",
+        "enum": [
+          "look_now",
+          "last_photo",
+          "recently_seen"
+        ]
+      },
+      "question": {
+        "type": "string",
+        "description": "For look_now and last_photo: a specific question to answer from the photo. Leave empty for a general description."
+      },
+      "days_ago": {
+        "type": "integer",
+        "description": "For recently_seen: which day, 0 for today, 1 for yesterday. Leave out for the latest few."
+      }
+    }
+  },
+  "expects_response": true
+}

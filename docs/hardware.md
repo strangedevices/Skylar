@@ -560,3 +560,39 @@ shorter range in sunlight, not none).
 With the sensor fitted, approach (120 mm for 250 ms, re-arm past 180 mm), noticing (200 mm) and the face and LED level (from 250 mm)
 come from the ToF distance and the infrared count is ignored; a reading that stays within 20 mm for a minute is treated as
 furniture. Confirmed on the bench by hand, 4 Dec. The check for the sensor is made once at start-up.
+
+## Eyes: photos into words, 5 Dec 2026 (`core/Eyes`)
+
+Skylar "sees" through a second ElevenLabs agent ("Skylar eyes", `agent/eyes/`, `scripts/eyes.ps1`): text-only,
+on an image-capable model (gemini-3.5-flash-lite to start). The voice agent's own model (deepseek-v41-flash)
+cannot take images: an upload to one of its conversations is refused with "File uploads are not supported by the
+current language model". `GET /v1/convai/llm/list` says which models can (`supports_image_input`).
+
+One photo is one short conversation: signed address, WebSocket, wait for the conversation id,
+`POST /v1/convai/conversations/{id}/files` (multipart, field `file`) for a `file_id`, then a `multimodal_message`
+`{"text":{"type":"user_message","text":...},"files":[{"type":"file_input","file_id":...}]}`, and the
+`agent_response` that comes back is the description. About 6 s end to end for a 12 KB QVGA JPEG, with two
+secure connections open at once (the socket and the upload). Six of seven requests on the bench worked; the one
+that failed timed out in the upload while the camera was starting for a look-around photo. A background
+request that fails is tried once more.
+
+Descriptions are kept in `/skylar/memory/seen/<photo time>.txt` (the photo's path, then the words), age out with
+the conversations, and the latest is in what the voice agent is told on connect. Look-around and snapped photos
+(`/skylar/images`) are described in the background when online and idle, at most one a minute; recorder session
+grabs are not. The voice agent asks through the `skylar_eyes` tool (`look_now`, `last_photo`, `recently_seen`,
+optional `question`); the answer is sent when the description arrives, so the tool allows 25 s.
+
+Photos leave the device for this. Nothing is sent until an eyes agent id is set (`E:id:<id>`, kept in flash;
+`scripts/eyes.ps1 send`), and `E:bg:0` stops background description. Serial: `E` status, `E:look[:question]`,
+`E:last[:question]`, `E:seen`.
+
+Eyes in a conversation, 5 Dec: the first attempts failed with "JPG buffer malloc failed". PSRAM free with a
+conversation open was 446 KB: the bench replay clip (384 KB) and the eyes photo buffer (200 KB) were held for
+good. Both are now sized to what they carry and released after use (639 KB free in a conversation with a
+description in flight). A look-around photo taken while a network job ran lost every frame (`cam_hal: FB-SIZE: 0`),
+so look-around photos now wait for the eyes, the voice cache and the summary fetch to be idle. About one upload
+in six gets no reply within the time-out, cause unknown; it is sent once more (8 s each), and the log says
+whether it failed connecting, sending or waiting.
+Spoken test (clip made from text with `G:text:<sentence>`, then `g`): "what can you see right now?" led to
+`look_now`, a description 5.4 s later, and the agent saying it. Speech from a radio in the room ran into the
+transcript and held the turn open for 18 s: the server waits for the talking to stop.

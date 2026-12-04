@@ -8,6 +8,7 @@
 //   facts.txt              things Skylar was told to remember, and places ("we are at ...")
 //   sessions/<stamp>.log   one conversation: what each side said
 //   sessions/<stamp>.sum   its title and summary, fetched from ElevenLabs afterwards
+//   seen/<stamp>.txt       what a photo showed, in words: the photo's path, then the description
 //
 // Only the sessions age out (purge); the profile and the facts stay until deleted.
 #pragma once
@@ -17,6 +18,7 @@ namespace Memory {
 void begin();                                   // after the card is mounted
 void update(uint32_t nowMs);                    // main loop: card writes for fetched summaries
 void setAllowed(bool on);                       // summary fetches only while online and idle
+bool fetching();                                // a summary is being fetched right now
 
 // One conversation. Begin and end are called on the main loop; id() and line()
 // come from the agent's network task and only touch memory, never the card.
@@ -29,6 +31,12 @@ bool remember(const char* kind, const char* text);        // kind: "fact" or "pl
 size_t context(char* out, size_t n);                      // what the agent is told when a conversation starts
 // The skylar_memory tool. Returns false if the request made no sense; out always holds the answer.
 bool tool(const char* action, const char* text, int daysAgo, char* out, size_t n);
+
+// Things seen: the description of a photo (core/Eyes), kept under the photo's own time.
+// These age out with the conversations.
+void seen(const char* photoPath, const char* text);
+bool seenFor(const char* photoPath, char* out, size_t n);   // the description already kept for this photo, if any
+size_t recallSeen(int daysAgo, char* out, size_t n);        // newest first; daysAgo -1 = the latest few
 
 // For the Memory page: conversations and notes as one list, newest first.
 struct Item { bool note; char when[48]; char title[96]; char text[1100]; int seconds; };

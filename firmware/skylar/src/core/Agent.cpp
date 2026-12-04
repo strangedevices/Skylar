@@ -260,7 +260,7 @@ void handleMessage(char* m, int len) {
     strncpy(t.tool, c["tool_name"] | "", sizeof t.tool - 1);
     const char* act = c["parameters"]["action"] | "";
     strncpy(t.action, act[0] ? act : t.tool, sizeof t.action - 1);
-    strncpy(t.text, c["parameters"]["text"] | "", sizeof t.text - 1);
+    { const char* tx = c["parameters"]["text"] | ""; if (!tx[0]) tx = c["parameters"]["question"] | ""; strncpy(t.text, tx, sizeof t.text - 1); }
     t.days = c["parameters"]["days_ago"] | -1;
     LOGF("agent: asks for %s%s%.60s", t.action, t.text[0] ? ": " : "", t.text);
     { char did[80]; snprintf(did, sizeof did, "%s %.40s", t.action, t.text); Memory::line("skylar did", did); }
@@ -501,6 +501,7 @@ void Agent::stop(const char* why) {
   endedAt = millis();
   Memory::sessionEnd((millis() - startedAt) / 1000);
   esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+  if (replayPcm && !taskAlive && !capTask) { replaysLeft = 0; heap_caps_free(replayPcm); replayPcm = nullptr; }   // a bench clip is for one conversation
   strncpy(err, why ? why : "", sizeof err - 1); err[sizeof err - 1] = 0;
   LOGF("agent: ended%s%s after %lu s", err[0] ? ": " : "", err, (unsigned long)((millis() - startedAt) / 1000));
   LOGF("agent: %lu msgs in, %lu out, %lu KB speech, %lu mic drops, RAM min %u KB", (unsigned long)rxMsgs, (unsigned long)txMsgs,
@@ -591,17 +592,18 @@ void Agent::context(const char* text) {
   xQueueSend(qResult, &r, 0);
 }
 void Agent::setTrace(bool on) { traceOn = on; }
-void Agent::setReplay(const char* path) {
+void Agent::setReplay(const char* path, int times) {
   replaysLeft = 0;
   if (!path || !path[0]) { LOGF("agent: replay off"); return; }
   File f = SD.open(path, FILE_READ);
   if (!f || f.size() < 1000) { LOGF("agent: no replay file %s", path); return; }
   size_t bytes = std::min<size_t>(f.size() - 44, 16000 * 2 * 12);
-  if (!replayPcm) replayPcm = (int16_t*)heap_caps_malloc(16000 * 2 * 12, MALLOC_CAP_SPIRAM);
+  if (replayPcm) { heap_caps_free(replayPcm); replayPcm = nullptr; }
+  replayPcm = (int16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
   if (!replayPcm) { f.close(); return; }
   f.seek(44);
   replayLen = f.read((uint8_t*)replayPcm, bytes) / 2;
   f.close();
-  replaysLeft = 3;
+  replaysLeft = times;
   LOGF("agent: next conversation hears %s (%.1f s) in place of the room", path, replayLen / 16000.0f);
 }
