@@ -431,7 +431,7 @@ size_t Memory::context(char* out, size_t n) {
   o.add("What you remember, from your own memory card. ");
   File f = SD.open(kProfile, FILE_READ);
   if (f) {
-    o.add("About the person you live with: ");
+    o.add("About the person you live with (they are not necessarily the person talking to you now, so use their name only once the speaker has said that is who they are): ");
     size_t stop = o.k + 900;
     while (f.available() && o.k < stop && o.room() > 8) {
       String l = f.readStringUntil('\n'); l.trim();
