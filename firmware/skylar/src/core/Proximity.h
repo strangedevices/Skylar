@@ -22,4 +22,8 @@ void setNoticeCount(int c);           // counts above baseline, default 16 (~20 
 int base();                           // tracked resting count
 int attentionAt();
 bool ok();
+// Lock: carried about, anything passing the sensor looks like a hand. While locked there is no
+// approach, nothing is noticed and the level reads 0; the raw count is still measured.
+void setLocked(bool on);
+bool locked();
 }

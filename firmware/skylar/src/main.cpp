@@ -34,6 +34,7 @@
 #include "core/Speech.h"
 #include "core/Listen.h"
 #include "core/Proximity.h"
+#include "core/Range.h"
 #include "core/Personality.h"
 #include "core/Leds.h"
 #include "core/Dance.h"
@@ -325,6 +326,7 @@ void setup() {
   Speech::begin();
   stage("speech");
   Proximity::begin();
+  Range::begin();
   Personality::begin(&faceScreen);
   stage("prox+pers");
   Net::begin();                         // Wi-Fi from the card's config, in the background
@@ -391,6 +393,7 @@ static void serialConsole() {
         LOGF("status: net %s %s, ip %s, rssi %d, internal RAM free %u KB (before radio %u KB, min ever %u KB)", Net::stateName(), Net::ssidPlain(), Net::ip().c_str(), Net::rssi(), (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalFreeBefore() / 1024), (unsigned)(Net::internalMinEver() / 1024));
         LOGF("status: agent %s (%s)%s%s", Agent::stateName(), Agent::configured() ? (config.elevenApiKey.length() ? "id and key in config" : "id in config, no key") : "not configured", Agent::lastError()[0] ? ", last ended: " : "", Agent::lastError());
         LOGF("status: voice %s", VoiceCache::statusText());
+        if (Range::ok()) LOGF("status: range %d mm (ToF on port A, %lu readings)", Range::mm(), (unsigned long)Range::readings());
         LOGF("status: remembers %s", Memory::statusText());
         LOGF("status: memory internal %u KB free (largest block %u KB, lowest ever %u KB), PSRAM %u KB free, TLS in PSRAM %u KB", (unsigned)(Mem::internalFree() / 1024),
              (unsigned)(Mem::internalLargest() / 1024), (unsigned)(Net::internalMinEver() / 1024), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
@@ -425,6 +428,7 @@ static void serialConsole() {
       case 'N': { String v = arg(); if (v.length()) Proximity::setNoticeCount(v.toInt()); break; }
       case 'X': { String v = arg(); if (v.length()) dumpBase64(v.c_str()); break; }
       case 'G': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Agent::setTrace(tr); LOGF("agent trace %d", (int)tr); } else Agent::setReplay(v.c_str()); break; }   // G:<wav> the agent hears this file; G:trace logs every message
+      case 'I': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Range::setTrace(tr); } else Range::scan(); break; }   // I scans PORT.A; I:trace logs the ToF distance
       case 'M': Memory::console(arg()); break;                                             // M:list and friends: what Skylar remembers
       case 'D': Serial.println("--- /skylar ---"); listTree("/skylar", 0); Serial.println("--- end ---"); break;
       default: break;
@@ -464,6 +468,7 @@ void loop() {
   }
   // Proximity: continuous face and LED reaction, and approach attention.
   Proximity::update(now);
+  Range::update(now);
   const bool numb = Personality::asleep() || Interview::sensesSuspended();
   faceScreen.setInterest(numb ? 0 : Proximity::level());
   Leds::setLevel(numb ? 0 : Proximity::level());
@@ -477,7 +482,7 @@ void loop() {
       bool onFace = shell.current() == &faceScreen;
       bool touching = now - lastLcdTouch < 700;
       bool recording = Recorder::state() == Recorder::State::Recording;
-      LOGF("prox: approach (count %d)%s", Proximity::raw(), recording ? ", recording" : (!onFace ? ", ignored: not on Face" : (touching ? ", ignored: screen touch" : "")));
+      LOGF("prox: approach (count %d, %d mm)%s", Proximity::raw(), Range::mm(), recording ? ", recording" : (!onFace ? ", ignored: not on Face" : (touching ? ", ignored: screen touch" : "")));
       if (recording) raiseAttention("approach"); else if (onFace && !touching) { Leds::flash(120, 120, 120, 250); raiseAttention("approach"); }
     }
   }
@@ -509,7 +514,8 @@ void loop() {
   if (danceScreen.takeStart()) { shell.goTo(0); Dance::start(); }
   { auto ps = Personality::state();
     Gimbal::update(now, (ps == Personality::State::Idle || ps == Personality::State::Attentive) && !Dance::active() && !Interview::active()); }
-  Speech::setMuted(faceScreen.muted());
+  Speech::setMuted(faceScreen.muted());           // "lock": no speech and no proximity, for carrying Skylar about
+  Proximity::setLocked(faceScreen.muted());
   if (listenPendingAt && (int32_t)(millis() - listenPendingAt) >= 0) { listenPendingAt = 0; if (!Dance::active()) openListening(); }
 
   // ---- Audio, camera, log ----

@@ -53,6 +53,7 @@ static const char* const kHelp[] = {
   "speak quieter / volume down",
   "stop talking",
   "be quiet / mute your voice",
+  "(lock: silent, and ignores hands)",
   "you can speak now / talk to me again",
   "",
   "#SCREENS",

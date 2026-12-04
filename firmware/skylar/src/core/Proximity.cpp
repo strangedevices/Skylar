@@ -2,6 +2,7 @@
 #include <M5Unified.h>
 #include <algorithm>
 #include "Log.h"
+#include "Range.h"
 
 namespace {
 const uint8_t LTR = 0x23;
@@ -18,7 +19,19 @@ int noticeAbove = 16;              // "something is there" (~20 cm)
 int attentionAbove = 105;          // approach event (~12 cm)
 uint32_t lastSample = 0, closeSince = 0, lastBaseAdj = 0;
 bool closeLatched = false, approachFlag = false;
+bool lockedV = false;
 Proximity::Zone z = Proximity::Zone::Clear;
+
+// With a time-of-flight sensor on the head (core/Range) the same decisions are
+// made from millimetres, and the infrared count is ignored: it is blind in
+// daylight and reads brightness, not distance. Same distances as the count
+// thresholds above.
+constexpr int kStartMm = 250, kNoticeMm = 200, kAttentionMm = 120, kRearmMm = 180;
+constexpr int kStillMm = 20;                 // a surface that stays within this ...
+constexpr uint32_t kStillMs = 60000;         // ... for this long is furniture, not a visitor
+int tofMm = -1;                              // distance used for decisions; -1 = nothing in range, or only furniture
+int stillRef = -1; uint32_t stillSince = 0;
+bool tof() { return Range::ok(); }
 
 bool wr(uint8_t reg, uint8_t v) { return M5.In_I2C.writeRegister8(LTR, reg, v, 400000); }
 
@@ -45,14 +58,22 @@ int Proximity::ambient() { return amb; }
 int Proximity::smoothed() { return (int)smooth; }
 int Proximity::base() { return (int)baseline; }
 Proximity::Zone Proximity::zone() { return z; }
-bool Proximity::approached() { bool f = approachFlag; approachFlag = false; return f; }
-bool Proximity::noticed() { return smooth - baseline >= noticeAbove; }
+bool Proximity::approached() { bool f = approachFlag; approachFlag = false; return f && !lockedV; }
+void Proximity::setLocked(bool on) { if (on != lockedV) { lockedV = on; approachFlag = false; LOGF("prox: %s", on ? "locked, approaches ignored" : "unlocked"); } }
+bool Proximity::locked() { return lockedV; }
+bool Proximity::noticed() { if (lockedV) return false; if (tof()) return tofMm >= 0 && tofMm <= kNoticeMm; return smooth - baseline >= noticeAbove; }
 void Proximity::setAttentionCount(int c) { attentionAbove = c < 30 ? 30 : c; LOGF("prox: attention at +%d over baseline", attentionAbove); }
 void Proximity::setNoticeCount(int c) { noticeAbove = c < 8 ? 8 : c; LOGF("prox: notice at +%d over baseline", noticeAbove); }
 int Proximity::attentionAt() { return attentionAbove; }
 
 // 0 where the reaction starts, 1 at the attention threshold, on a log scale.
 float Proximity::level() {
+  if (lockedV) return 0;
+  if (tof()) {
+    if (tofMm < 0 || tofMm >= kStartMm) return 0;
+    float v = (logf((float)kStartMm) - logf((float)std::max(tofMm, 10))) / (logf((float)kStartMm) - logf((float)kAttentionMm));
+    return v > 1 ? 1 : v;
+  }
   float d = smooth - baseline;
   if (!present || d <= startAbove) return 0;
   float v = (logf(d) - logf((float)startAbove)) / (logf((float)attentionAbove) - logf((float)startAbove));
@@ -60,6 +81,7 @@ float Proximity::level() {
 }
 
 float Proximity::cm() {
+  if (tof()) return tofMm < 0 ? 30.0f : std::min(30.0f, tofMm / 10.0f);
   int c = (int)(smooth - baseline) + 26;         // table was taken at baseline 26
   if (c >= kCount[0]) return 2.0f;
   for (int i = 0; i < 6; ++i)
@@ -88,6 +110,22 @@ void Proximity::update(uint32_t now) {
   if (smooth < baseline) baseline = baseline * 0.8f + smooth * 0.2f;
   else if (now - lastBaseAdj >= 5000) { lastBaseAdj = now; if (smooth - baseline > 2) baseline += 1; }
 
+  if (tof()) {
+    int mm = Range::mm();
+    // Furniture: a reading that has not moved for a minute stops counting until it changes.
+    if (mm < 0) { stillRef = -1; stillSince = now; }
+    else if (stillRef < 0 || abs(mm - stillRef) > kStillMm) { stillRef = mm; stillSince = now; }
+    tofMm = (mm >= 0 && now - stillSince >= kStillMs) ? -1 : mm;
+    z = tofMm < 0 ? Zone::Clear : (tofMm < 50 ? Zone::Close : (tofMm < 100 ? Zone::Near : (tofMm <= kNoticeMm ? Zone::Far : Zone::Clear)));
+    if (tofMm >= 0 && tofMm <= kAttentionMm) {
+      if (!closeSince) closeSince = now;
+      if (!closeLatched && now - closeSince >= 250) { closeLatched = true; approachFlag = true; }
+    } else {
+      closeSince = 0;
+      if (tofMm < 0 || tofMm > kRearmMm) closeLatched = false;
+    }
+    return;
+  }
   float d = smooth - baseline;
   z = d >= 675 ? Zone::Close : (d >= 160 ? Zone::Near : (d >= noticeAbove ? Zone::Far : Zone::Clear));
 

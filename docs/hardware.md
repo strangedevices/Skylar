@@ -542,3 +542,21 @@ The top sensor's plain tap is no longer used. With nobody touching it, the log s
 intensity 2 lasting 240 to 360 ms a few seconds after servo power returns, and each one used to open a
 conversation. Swipes and a firm hold remain. One phantom "swipe backward" (travel -1.00, 3 zones, 505 ms)
 was also logged in the same conditions: swipes are more resistant, not immune.
+
+## ToF range sensor on PORT.A, 4 Dec 2026 (`core/Range`)
+
+Field finding: the LTR-553 proximity count is useless in outdoor light, and carried about it fires
+on anything that passes. An M5Stack ToF unit on PORT.A scans as 0x29 with model register 0xC0 = 0xEE:
+a VL53L0X. `core/Range` drives it with the pololu library on `Wire` (G2 SDA, G1 SCL, 400 kHz, 20 ms bus
+time-out), continuous mode with a 33 ms budget, polled without waiting: about 20 readings a second.
+On the bench it read 350 to 360 mm to a fixed surface, within about 5 mm reading to reading. Range status
+11 is a valid distance; anything else is treated as nothing in range. With no sensor fitted nothing changes.
+Serial: `I` scans the port and prints the latest distance, `I:trace` logs readings.
+Not yet used for attention, and not yet tried outdoors (the VL53L0X is also infrared, 940 nm: expect a
+shorter range in sunlight, not none).
+
+"Lock" (4 Dec): the Face button that muted speech now also switches the proximity reactions off.
+
+With the sensor fitted, approach (120 mm for 250 ms, re-arm past 180 mm), noticing (200 mm) and the face and LED level (from 250 mm)
+come from the ToF distance and the infrared count is ignored; a reading that stays within 20 mm for a minute is treated as
+furniture. Confirmed on the bench by hand, 4 Dec. The check for the sensor is made once at start-up.

@@ -33,12 +33,12 @@ static void drawHair(LGFX_Sprite& p) {
 }
 
 ButtonSpec FaceScreen::button(Side side, int idx) const {
-  if (side == Side::Left) return idx == 1 ? ButtonSpec{_muted ? "un mute" : "mute"} : ButtonSpec{"sleep"};
+  if (side == Side::Left) return idx == 1 ? ButtonSpec{_muted ? "un lock" : "lock"} : ButtonSpec{"sleep"};
   return idx == 1 ? ButtonSpec{Agent::active() ? "end" : "talk"} : ButtonSpec{"snap"};
 }
 
 void FaceScreen::onButton(Side side, int idx) {
-  if (side == Side::Left && idx == 1) { _muted = !_muted; LOGF("face: %s", _muted ? "muted" : "unmuted"); }
+  if (side == Side::Left && idx == 1) { _muted = !_muted; LOGF("face: %s", _muted ? "locked" : "unlocked"); }
   else if (side == Side::Left && idx == 2) _sleepReq = true;
   else if (side == Side::Right && idx == 1) _talkReq = true;
   else if (side == Side::Right && idx == 2) { setExpression(Expression::Happy, 1500); _snapReq = true; }
