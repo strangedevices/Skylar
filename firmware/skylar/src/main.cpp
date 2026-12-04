@@ -15,6 +15,7 @@
 #include "screens/RecorderScreen.h"
 #include "screens/CameraScreen.h"
 #include "screens/ArchiveScreen.h"
+#include "screens/MemoryScreen.h"
 #include "screens/HelpScreen.h"
 #include "screens/InterviewScreen.h"
 #include "screens/SettingsScreen.h"
@@ -46,6 +47,7 @@ static LogScreen logScreen;
 static RecorderScreen recorderScreen;
 static CameraScreen cameraScreen;
 static ArchiveScreen archiveScreen;
+static MemoryScreen memoryScreen;
 static NetworkScreen networkScreen;
 static SettingsScreen settingsScreen;
 static DanceScreen danceScreen;
@@ -312,6 +314,7 @@ void setup() {
   d.setBrightness(config.brightness);
   stage("bsp+sd+config");
   Settings::begin();                    // volume, mic gain and dance settings from flash
+  faceScreen.setMuted(Settings::locked());   // a locked Skylar stays locked through a restart (in a bag, say)
   stage("settings");
   Gimbal::begin(config.pitchHome);
   Recorder::begin();
@@ -346,6 +349,7 @@ void setup() {
   shell.addScreen(&danceScreen);
   shell.addScreen(&cameraScreen);
   shell.addScreen(&archiveScreen);
+  shell.addScreen(&memoryScreen);
   shell.addScreen(&networkScreen);
   shell.addScreen(&settingsScreen);
   shell.addScreen(&helpScreen);
@@ -355,6 +359,7 @@ void setup() {
   stage("shell");
   M5.Speaker.tone(660, 80); delay(100); M5.Speaker.tone(880, 120);
   LOGF("ready: psram %u KB free, bat %d%%", (unsigned)(ESP.getFreePsram() / 1024), M5.Power.getBatteryLevel());
+  if (Settings::locked()) { Speech::setMuted(true); Proximity::setLocked(true); }   // before the greeting: locked means silent from the start
   Personality::event(Personality::Event::Boot);
 }
 
@@ -516,6 +521,7 @@ void loop() {
     Gimbal::update(now, (ps == Personality::State::Idle || ps == Personality::State::Attentive) && !Dance::active() && !Interview::active()); }
   Speech::setMuted(faceScreen.muted());           // "lock": no speech and no proximity, for carrying Skylar about
   Proximity::setLocked(faceScreen.muted());
+  Settings::setLocked(faceScreen.muted());
   if (listenPendingAt && (int32_t)(millis() - listenPendingAt) >= 0) { listenPendingAt = 0; if (!Dance::active()) openListening(); }
 
   // ---- Audio, camera, log ----

@@ -569,3 +569,87 @@ void Memory::console(const String& a) {
   }
   Serial.println("--- end ---");
 }
+
+// ---- the Memory page ----
+namespace {
+struct BEntry { char key[16]; int16_t ref; bool note; };     // key sorts by time; ref = line number of a note
+constexpr int kMaxBrowse = kMaxSessions + 400;
+BEntry* bl = nullptr;
+int nBrowse = 0;
+
+bool deleteFactLine(int want) {
+  int k = 0; bool hit = false;
+  File in = SD.open(kFacts, FILE_READ);
+  SD.remove(kFactsNew);
+  File out = SD.open(kFactsNew, FILE_WRITE);
+  if (in && out) {
+    while (in.available()) {
+      String l = in.readStringUntil('\n'); l.trim();
+      if (l.indexOf('\t') <= 0) continue;
+      if (++k == want) { hit = true; LOGF("memory: note deleted, %.50s", l.c_str()); continue; }
+      out.println(l);
+    }
+  }
+  if (in) in.close();
+  if (out) out.close();
+  if (hit) { SD.remove(kFacts); SD.rename(kFactsNew, kFacts); nFacts = countFacts(); }
+  else SD.remove(kFactsNew);
+  return hit;
+}
+}  // namespace
+
+int Memory::browseRefresh() {
+  nBrowse = 0;
+  if (!ready) return 0;
+  if (!bl) bl = (BEntry*)heap_caps_calloc(kMaxBrowse, sizeof(BEntry), MALLOC_CAP_SPIRAM);
+  if (!bl) return 0;
+  for (int i = 0; i < nSessions; ++i) { strcpy(bl[nBrowse].key, sessions[i].stamp); bl[nBrowse].ref = i; bl[nBrowse].note = false; ++nBrowse; }
+  auto facts = loadFacts();
+  int offset = countFacts() - (int)facts.size();
+  for (int k = 0; k < (int)facts.size() && nBrowse < kMaxBrowse; ++k) {
+    int f[6] = {0, 0, 0, 0, 0, 0};
+    sscanf(facts[k].when.c_str(), "%4d-%2d-%2d %2d:%2d", &f[0], &f[1], &f[2], &f[3], &f[4]);
+    snprintf(bl[nBrowse].key, sizeof bl[nBrowse].key, "%04d%02d%02d-%02d%02d59", f[0] % 10000, f[1] % 100, f[2] % 100, f[3] % 100, f[4] % 100);
+    bl[nBrowse].ref = offset + k + 1; bl[nBrowse].note = true; ++nBrowse;
+  }
+  std::sort(bl, bl + nBrowse, [](const BEntry& a, const BEntry& b) { return strcmp(a.key, b.key) > 0; });
+  return nBrowse;
+}
+
+bool Memory::browseItem(int i, Item& out) {
+  if (i < 0 || i >= nBrowse) return false;
+  memset(&out, 0, sizeof out);
+  const BEntry& e = bl[i];
+  out.note = e.note;
+  if (e.note) {
+    auto facts = loadFacts();
+    int k = e.ref - 1 - (countFacts() - (int)facts.size());
+    if (k < 0 || k >= (int)facts.size()) return false;
+    whenText(facts[k].when.c_str(), out.when, sizeof out.when);
+    strncpy(out.title, facts[k].kind == "place" ? "A place" : "A note", sizeof out.title - 1);
+    strncpy(out.text, facts[k].text.c_str(), sizeof out.text - 1);
+    return true;
+  }
+  whenText(e.key, out.when, sizeof out.when);
+  readSummary(e.key, out.title, sizeof out.title, out.text, sizeof out.text);
+  char secs[12]; headValue(e.key, "secs", secs, sizeof secs); out.seconds = atoi(secs);
+  return true;
+}
+
+bool Memory::browseDelete(int i) {
+  if (i < 0 || i >= nBrowse) return false;
+  if (bl[i].note) return deleteFactLine(bl[i].ref);
+  int s = findSession(bl[i].key);
+  if (s < 0) return false;
+  LOGF("memory: conversation %s deleted", sessions[s].stamp);
+  dropSession(s);
+  return true;
+}
+
+int Memory::purgeable() { return ready ? purgeCount(false) : 0; }
+int Memory::purge() {
+  if (!ready) return 0;
+  int n = purgeCount(true);
+  LOGF("memory: purged %d conversations older than %d days", n, Settings::memoryDays());
+  return n;
+}

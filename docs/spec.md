@@ -36,10 +36,11 @@ belong to the current screen.
 | 4 | Dance | Start and stop a dance by touch; speed slow/normal/fast; voice on/off |
 | 5 | Camera | Live view at 10 fps, shutter (button or tap), live/pause |
 | 6 | Archive | Browse images and recording sessions newest first; play; delete with a second press |
-| 7 | Network | Wi-Fi state, network joined, signal, address, clock source, tier; Wi-Fi on/off. Networks and keys come from `/skylar.json` |
-| 8 | Settings | Volume slider, microphone gain slider, clock setter, battery state |
-| 9 | Help | Scrollable summary of touch, voice and behaviours |
-| 10 | Log | Scrolling activity log, also written daily to the card |
+| 7 | Memory | What Skylar remembers, one item at a time, newest first: each conversation's title and summary, and the notes and places it was asked to keep. Drag sideways to browse, up and down to read. Delete with a second press. Purge page: remove conversations older than a set age (60 days, in 15-day steps), second press to confirm; notes, places and the profile are never purged |
+| 8 | Network | Wi-Fi state, network joined, signal, address, clock source, tier; Wi-Fi on/off. Networks and keys come from `/skylar.json` |
+| 9 | Settings | Volume slider, microphone gain slider, clock setter, battery state |
+| 10 | Help | Scrollable summary of touch, voice and behaviours |
+| 11 | Log | Scrolling activity log, also written daily to the card |
 
 Left from the Face goes to the Log.
 
@@ -128,7 +129,7 @@ any --(dance command or page)--> Dancing --(attention or 60 s)--> Attentive
   than six seconds apart and never repeat back to back. **Lock** (the Face button, or "be quiet") silences
   all speech and switches the proximity sensor's reactions off, for carrying Skylar about:
   no approach attention, no noticing, no wake from sleep by a hand. Everything else carries on.
-  It is not kept across a restart.
+  It is kept across a restart.
 
 ## 6. Interview
 
@@ -238,9 +239,12 @@ microphone and speaker cannot run together on this board.
 
 - Pop filters over the two microphone ports (they overload within 10 cm);
   keep the proximity window and camera clear.
-- A working time-of-flight sensor on PORT.A for range beyond the 22 cm the
-  built-in proximity sensor can see. The driver path is proven; the unit
-  tried was damaged.
+- The time-of-flight sensor on PORT.A is fitted and drives approach and
+  noticing (4 Dec). Still to do: test it in daylight, and use its range
+  beyond 20 cm to notice someone walking up.
+- An admin web app, over USB serial or Wi-Fi, for the jobs that are awkward
+  on a 2" screen or a serial console: editing the profile, reviewing and
+  deleting memories, Wi-Fi networks and keys, settings, the log.
 - Richer low-battery behaviour.
 - NFC, IR and BLE are present in the hardware and unused.
 

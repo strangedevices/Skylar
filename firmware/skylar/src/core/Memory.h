@@ -30,6 +30,14 @@ size_t context(char* out, size_t n);                      // what the agent is t
 // The skylar_memory tool. Returns false if the request made no sense; out always holds the answer.
 bool tool(const char* action, const char* text, int daysAgo, char* out, size_t n);
 
+// For the Memory page: conversations and notes as one list, newest first.
+struct Item { bool note; char when[48]; char title[96]; char text[1100]; int seconds; };
+int browseRefresh();                            // rebuild the list from the card; returns its length
+bool browseItem(int i, Item& out);
+bool browseDelete(int i);                       // removes it from the card; refresh afterwards
+int purgeable();                                // conversations older than the purge age (Settings::memoryDays)
+int purge();                                    // deletes them; notes and the profile are never purged
+
 void console(const String& arg);                // serial "M:<command>", see docs/hardware.md
 const char* statusText();
 }
