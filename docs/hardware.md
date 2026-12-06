@@ -634,3 +634,17 @@ elapsed by `millis()`. One that disagrees is held until two more agree with it: 
 by hand or from the network) does, a glitch does not. The same rule covers start-up, when there is nothing to
 compare with. The rejected count in the `q` status rises by about one a minute.
 Serial `V:<from>|<to>` renames a file on the card; it was used to put the misdated files back in 2026.
+
+## Close talk, 6 Dec 2026
+
+Field finding (a hackathon hall): with a lot of talk in the background the agent mishears, and waits for the
+room to go quiet before it answers; on the bench a radio held a turn open for 18 s. People lean in when it is
+loud. So the conversation has a gate: a finger on the face, or something within 25 cm of the range sensor
+(32 cm to leave; the infrared "noticed" level on a unit without one). Once the gate has been open for a second
+while Skylar listens, the rest of that conversation is close talk: the microphone audio is replaced by silence
+while the gate is shut (after a 0.4 s tail), so the server hears a clean end of turn and nothing from the room.
+The bar reads "lean in or touch to talk" while it is shut. A conversation in which nobody comes close is
+unchanged, and a hand waved to start one does not count (Skylar is not listening yet).
+Bench check with the gate forced over serial (`G:gate:1`, `G:gate:0`, `G:gate:x` for the sensors): the question
+replayed with the gate open was heard and answered; with it shut, a repeat that had just begun was cut after
+"Hey, Skylar" and neither the next repeat nor a radio in the room reached the agent in 24 s.

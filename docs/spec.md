@@ -235,6 +235,9 @@ microphone and speaker cannot run together on this board.
    when nobody speaks; offline the same gesture opens the local listening
    window. Still to do: a voice command to start it, the head and face
    reacting during a conversation, a shorter wait before replies, OpenAI.
+   **Close talk** (6 Dec): in a noisy room, lean in to about 25 cm or hold a
+   finger on the face; from then on that conversation only listens while
+   you are close or touching, and moving away ends your turn.
 3. **Memory**: stage 1 built 26 Nov to 5 Dec. A profile typed on the PC,
    notes and places the agent is asked to keep (`skylar_memory`), a
    transcript and summary of every conversation, the Memory page for review,

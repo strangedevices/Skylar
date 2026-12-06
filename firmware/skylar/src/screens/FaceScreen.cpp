@@ -125,7 +125,7 @@ void FaceScreen::draw(LGFX_Sprite& p, uint32_t nowMs) {
     p.drawRoundRect(30, 222, 180, 12, 6, c);
     if (_listenState == 2) { int w = (int)(_listenLevel * 176); if (w > 176) w = 176; p.fillRoundRect(32, 224, w, 8, 4, c); }
     p.setFont(&fonts::Font0); p.setTextSize(1); p.setTextDatum(middle_center); p.setTextColor(c, kBg);
-    p.drawString(_listenState == 2 ? "speak now" : "hang on a sec ...", 120, 214);
+    p.drawString(_listenState == 2 ? "speak now" : (_listenState == 3 ? "lean in or touch to talk" : "hang on a sec ..."), 120, 214);
   }
   // Mouth
   int my = 170, mw = 70, mh = 6 + (int)(_speak * 30);

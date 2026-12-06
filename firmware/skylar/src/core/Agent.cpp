@@ -74,6 +74,8 @@ int16_t* replayPcm = nullptr;                     // bench: speech played into t
 size_t replayLen = 0;
 volatile int replaysLeft = 0;
 bool traceOn = false;
+volatile bool gateNow = false, gatedMode = false;   // close talk (see Agent.h)
+volatile uint32_t gateClosedAt = 0; uint32_t gateSince = 0;
 volatile bool ulawIn = false;                     // the agent takes ulaw_8000 from us (a quarter of the bytes of pcm_16000)
 volatile int pingMax = 0, pingLast = 0;           // round trip the server measures, ms
 
@@ -125,6 +127,8 @@ void captureTask(void*) {
       memcpy(micChunks[fill], replayPcm + rpos, k * sizeof(int16_t));
       rpos += k; if (rpos >= replayLen) playing = false;
     }
+    // Close talk with the gate shut: the agent hears silence. A short tail after it shuts keeps the end of a word.
+    if (gatedMode && !gateNow && millis() - gateClosedAt > 400) memset(micChunks[fill], 0, kMicChunk * sizeof(int16_t));
     int peak = 0;
     for (size_t i = 0; i < kMicChunk; i += 8) { int a = abs(micChunks[fill][i]); if (a > peak) peak = a; }
     micLvl = micLvl * 0.6f + (peak / 32768.0f) * 0.4f;
@@ -464,6 +468,7 @@ bool Agent::start(bool window) {
   internalAtStart = Net::internalFreeNow();
   tSendMax = tReadMax = tHandleMax = tPollMax = tGapMax = tSendTotal = loops = sendSlow = 0; pingMax = 0;
   Memory::sessionBegin();
+  gatedMode = false;
   // The radio's power saving sleeps between the access point's beacons. In about one
   // conversation in five that held every acknowledgement back: each microphone message
   // took 400 ms to send in place of 5, the server got a third of the audio and nothing
@@ -543,6 +548,10 @@ void Agent::update(uint32_t) {
   else if (st == State::Listening) idleMs += dt;
   if (windowMode && idleMs > kWindowIdleMs) { stop(""); return; }
 
+  if (st == State::Listening && !gatedMode && gateNow && now - gateSince >= 1000) {
+    gatedMode = true;
+    LOGF("agent: close talk from here: listening only while someone is close or touching the face");
+  }
   size_t avail = dAvail();
   if (st == State::Listening) {
     if (avail > 0) { set(State::Speaking); speakSince = now; }
@@ -607,3 +616,11 @@ void Agent::setReplay(const char* path, int times) {
   replaysLeft = times;
   LOGF("agent: next conversation hears %s (%.1f s) in place of the room", path, replayLen / 16000.0f);
 }
+
+void Agent::setGate(bool open) {
+  if (open && !gateNow) gateSince = millis();
+  if (!open && gateNow) gateClosedAt = millis();
+  gateNow = open;
+}
+bool Agent::closeTalk() { return st != State::Idle && gatedMode; }
+bool Agent::gateOpen() { return gateNow; }

@@ -35,6 +35,15 @@ void actionResult(const char* id, const char* text, bool isError = false);
 // Something the agent should know but need not answer: where its head points,
 // that it was picked up. Sent as background context; it does not interrupt.
 void context(const char* text);
+// Close talk, for noisy rooms. The gate is a finger on the face or someone close in
+// front (people lean in when it is loud). Once the gate has been open for a second
+// while Skylar listens, the rest of that conversation only hears the room while the
+// gate is open: with it closed the agent is sent silence, so talk in the background
+// is not taken for the person's turn, and moving away ends the turn. A conversation
+// in which nobody comes close is unchanged.
+void setGate(bool open);           // main loop, every pass
+bool closeTalk();                  // this conversation has switched to close talk
+bool gateOpen();
 // Bench: the next conversation hears this 16 kHz mono WAV from the card instead of the room,
 // a second and a half after each time it starts listening (three times at most). "" turns it off.
 void setReplay(const char* wavPath, int times = 3);

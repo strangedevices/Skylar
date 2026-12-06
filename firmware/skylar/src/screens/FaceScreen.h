@@ -19,7 +19,7 @@ class FaceScreen : public Screen {
   void setInterest(float v) { _interest = v; }   // 0..1 from proximity: eyes widen, pupils dilate
   void setBase(Expression e) { _base = e; if (!_exprUntil) _expr = e; }   // resting expression
   void attention();                        // tap on top sensor or centre
-  void setListening(int state, float level) { _listenState = state; _listenLevel = level; }   // 0 off, 1 settling, 2 speak now
+  void setListening(int state, float level) { _listenState = state; _listenLevel = level; }   // 0 off, 1 settling, 2 speak now, 3 close talk and nobody close
   bool muted() const { return _muted; }
   void toggleMute() { _muted = !_muted; }
   void setMuted(bool m) { _muted = m; }

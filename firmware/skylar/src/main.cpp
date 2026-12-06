@@ -184,6 +184,7 @@ static bool newestPhoto(char* out, size_t n) {
 }
 // ---- Scribe: recordings into words (core/Scribe) ----
 static char scribePending[96] = "";         // a recording just made, waiting to be transcribed
+static int forcedGate = -1;                 // bench: G:gate:1 / G:gate:0 hold the close-talk gate open or shut, G:gate:x gives it back to the sensors
 // The newest recording on the card, as the path of its WAV.
 static bool newestRecording(char* out, size_t n) {
   if (Recorder::lastWav()[0] && SD.exists(Recorder::lastWav())) { strncpy(out, Recorder::lastWav(), n - 1); out[n - 1] = 0; return true; }   // made this run
@@ -535,7 +536,7 @@ static void serialConsole() {
       case 'A': { String v = arg(); if (v.length()) Proximity::setAttentionCount(v.toInt()); break; }
       case 'N': { String v = arg(); if (v.length()) Proximity::setNoticeCount(v.toInt()); break; }
       case 'X': { String v = arg(); if (v.length()) dumpBase64(v.c_str()); break; }
-      case 'G': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Agent::setTrace(tr); LOGF("agent trace %d", (int)tr); } else if (v.startsWith("text:")) { String s = v.substring(5); char p[64]; VoiceCache::want(s.c_str()); if (VoiceCache::find(s.c_str(), p, sizeof p)) Agent::setReplay(p, 1); else LOGF("agent: that sentence is being fetched as speech, send it again in a few seconds"); } else Agent::setReplay(v.c_str()); break; }   // G:<wav> the agent hears this file; G:trace logs every message
+      case 'G': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Agent::setTrace(tr); LOGF("agent trace %d", (int)tr); } else if (v.startsWith("gate:")) { forcedGate = v[5] == '1' ? 1 : (v[5] == '0' ? 0 : -1); LOGF("agent: gate %s", forcedGate < 0 ? "from the sensors" : (forcedGate ? "held open" : "held shut")); } else if (v.startsWith("text:")) { String s = v.substring(5); char p[64]; VoiceCache::want(s.c_str()); if (VoiceCache::find(s.c_str(), p, sizeof p)) Agent::setReplay(p, 1); else LOGF("agent: that sentence is being fetched as speech, send it again in a few seconds"); } else Agent::setReplay(v.c_str()); break; }   // G:<wav> the agent hears this file; G:trace logs every message
       case 'I': { String v = arg(); if (v == "trace") { static bool tr = false; tr = !tr; Range::setTrace(tr); } else Range::scan(); break; }   // I scans PORT.A; I:trace logs the ToF distance
       case 'E': {                                                                          // E status | E:id:<agent id> | E:bg:0|1 | E:look[:question] | E:last[:question] | E:seen
         String v = arg();
@@ -735,7 +736,14 @@ void loop() {
     static bool armed = false;
     if (Listen::cueDue()) { armed = true; faceScreen.setExpression(Expression::Alert, 600); LOGF("listen: speak now"); }
     if (!Listen::isListening()) armed = false;
-    if (Agent::active()) faceScreen.setListening(Agent::waiting() ? 1 : (Agent::state() == Agent::State::Listening ? 2 : 0), Agent::micLevel() * 8.0f);
+    // The close-talk gate: a finger on the face, or someone within about 25 cm (leaves at 32 cm).
+    // The measured distance is used as it is: the "furniture" rule and the lock are for attention, not for this.
+    { static bool wasClose = false;
+      bool close = Range::ok() ? (Range::mm() >= 0 && Range::mm() < (wasClose ? 320 : 250)) : (Proximity::ok() && Proximity::smoothed() - Proximity::base() >= (wasClose ? 10 : 16));
+      wasClose = close;
+      bool touch = M5.Touch.getCount() > 0 && shell.current() == &faceScreen;
+      Agent::setGate(forcedGate >= 0 ? forcedGate == 1 : (touch || close)); }
+    if (Agent::active()) faceScreen.setListening(Agent::waiting() ? 1 : (Agent::state() == Agent::State::Listening ? ((Agent::closeTalk() && !Agent::gateOpen()) ? 3 : 2) : 0), Agent::micLevel() * 8.0f);
     else faceScreen.setListening(Listen::isListening() ? (armed ? 2 : 1) : 0, Listen::level() * 8.0f);
     int cmd; auto ev = Listen::poll(cmd);
     if (ev == Listen::Event::Command) { Listen::stop(); handleCommand(cmd); }
