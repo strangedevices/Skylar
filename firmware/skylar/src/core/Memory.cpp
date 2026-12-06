@@ -648,6 +648,7 @@ bool Memory::browseItem(int i, Item& out) {
   memset(&out, 0, sizeof out);
   const BEntry& e = bl[i];
   out.note = e.note;
+  strncpy(out.key, e.key, sizeof out.key - 1);
   if (e.note) {
     auto facts = loadFacts();
     int k = e.ref - 1 - (countFacts() - (int)facts.size());
@@ -749,3 +750,28 @@ size_t Memory::recallSeen(int days, char* out, size_t n) {
 }
 
 bool Memory::fetching() { return job == JRequested; }
+
+String Memory::profile() {
+  String s;
+  if (!ready) return s;
+  File f = SD.open(kProfile, FILE_READ);
+  if (!f) return s;
+  while (f.available() && s.length() < 4000) { s += f.readStringUntil('\n'); s += '\n'; }
+  f.close();
+  return s;
+}
+bool Memory::setProfile(const char* text) {
+  if (!ready || !text) return false;
+  SD.remove(kProfileNew);
+  File f = SD.open(kProfileNew, FILE_WRITE);
+  if (!f) return false;
+  size_t n = strlen(text);
+  bool ok = f.write((const uint8_t*)text, n) == n;
+  if (n && text[n - 1] != '\n') f.print("\n");
+  f.close();
+  if (!ok) { SD.remove(kProfileNew); return false; }
+  SD.remove(kProfile);
+  ok = SD.rename(kProfileNew, kProfile);
+  if (ok) LOGF("memory: profile replaced (%u bytes)", (unsigned)n);
+  return ok;
+}

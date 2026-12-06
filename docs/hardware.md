@@ -648,3 +648,31 @@ unchanged, and a hand waved to start one does not count (Skylar is not listening
 Bench check with the gate forced over serial (`G:gate:1`, `G:gate:0`, `G:gate:x` for the sensors): the question
 replayed with the gate open was heard and answered; with it shut, a repeat that had just begun was cut after
 "Hey, Skylar" and neither the next repeat nor a radio in the room reached the agent in 24 s.
+
+## Web control page, 6 Dec 2026 (`core/Web`, `skylar_web.html`, `scripts/web.ps1`)
+
+Skylar serves one page for the jobs a 2" screen is poor at: the archive, the memory, the profile.
+
+- `GET /skylar?id=<token>` is the page: one file, about 16 KB, no outside scripts, fonts or images, built into
+  the firmware (`board_build.embed_files`). `POST /api` takes form fields `id`, `op` and the operation's own and
+  answers JSON. `GET /file?id=&p=` serves a photo, recording or transcript from `/skylar/images` and
+  `/skylar/recordings` only, with byte ranges and at most 256 KB a request (the browser asks for the next).
+- The token is 16 random hex digits made at each start-up. The address with the token is on the Network page
+  as a QR code ("web app" button). Without the token every request is refused. It is plain HTTP on the local
+  network.
+- The server is the Arduino `WebServer`, served from the main loop, one request at a time: the card is only
+  ever touched by the main loop, and a request can stall it for as long as it takes (a 256 KB slice of a
+  recording is the worst). Large files are refused during a conversation.
+- Remote tab: pick a screen, press its own four buttons as it labels them at that moment. Archive: photos,
+  recordings (play, transcript or transcribe, delete). Memory: profile editor, add a note or place, the
+  timeline with delete, purge. Status: the status lines and the last 25 log lines.
+- Every operation is also `W:op=...&name=value` on the serial console, and `scripts/web.ps1` serves the same
+  page on `http://localhost:8765/skylar` through the cable (photos and transcripts come across; recordings do not).
+
+Found while testing through the cable: saving the profile cut it from 371 to 213 characters. The serial
+receive buffer was the default 256 bytes and a long line arrives faster than the main loop reads it.
+Three changes: the buffer is 4 KB (16 KB cost too much internal RAM: the start-up low went from 33 KB to
+15 KB), the bridge sends a long line 256 bytes at a time with 30 ms between, and any text to be stored comes
+with its byte length and is refused if it arrives a different size. Internal RAM free with the server running:
+94 KB online and idle.
+The browser's own lazy image loading never fired in the test pane; thumbnails are fetched one at a time by the page.

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skylar</title>
+<style>
+:root { --bg:#f4f2ee; --card:#fff; --ink:#1d1b19; --dim:#6b665f; --line:#ddd8cf; --accent:#6a3fb5; --accent-ink:#fff; --warn:#b3261e; --ok:#2e7d32; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141216; --card:#201d24; --ink:#eeeaf2; --dim:#a39cab; --line:#38333f; --accent:#b594f0; --accent-ink:#1a1320; --warn:#ff8a80; --ok:#81c784; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display:flex; align-items:center; gap:10px; padding:12px 16px; }
+header h1 { font-size:20px; margin:0; flex:1; }
+.dot { width:10px; height:10px; border-radius:50%; background:var(--warn); }
+.dot.on { background:var(--ok); }
+.small { font-size:13px; color:var(--dim); }
+nav { display:flex; gap:6px; padding:0 12px 10px; position:sticky; top:0; background:var(--bg); z-index:2; }
+nav button { flex:1; }
+button { font:inherit; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); min-height:44px; cursor:pointer; }
+button.on, button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+button.danger { color:var(--warn); }
+button:disabled { opacity:.5; }
+main { padding:0 12px 40px; max-width:760px; margin:0 auto; }
+section { display:none; }
+section.on { display:block; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:0 0 10px; }
+.card h2 { font-size:16px; margin:0 0 8px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:8px; }
+.pad { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.pad button { min-height:64px; font-size:18px; }
+.item { display:flex; gap:10px; align-items:flex-start; }
+.item img { width:96px; height:72px; object-fit:cover; border-radius:8px; background:var(--line); flex:none; }
+.item .body { flex:1; min-width:0; }
+.title { font-weight:600; overflow-wrap:anywhere; }
+.text { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; }
+.clip { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+textarea, input[type=text] { width:100%; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+textarea { min-height:180px; }
+audio { width:100%; margin-top:8px; }
+#note { position:fixed; left:12px; right:12px; bottom:12px; padding:12px; border-radius:10px; background:var(--ink); color:var(--bg); display:none; z-index:5; }
+#big { position:fixed; inset:0; background:#000d; display:none; align-items:center; justify-content:center; z-index:6; }
+#big img { max-width:100%; max-height:100%; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:0; }
+</style>
+</head>
+<body>
+<header><span class="dot" id="dot"></span><h1 id="name">Skylar</h1><span class="small" id="bat"></span></header>
+<nav>
+  <button data-tab="remote" class="on">Remote</button>
+  <button data-tab="archive">Archive</button>
+  <button data-tab="memory">Memory</button>
+  <button data-tab="status">Status</button>
+</nav>
+<main>
+<section id="remote" class="on">
+  <div class="card"><h2>Screen</h2><div class="grid" id="apps"></div></div>
+  <div class="card"><h2 id="appname">Buttons</h2><div class="pad" id="pad"></div><p class="small" id="state"></p></div>
+</section>
+
+<section id="archive">
+  <div class="card row">
+    <button data-kind="" class="on">All</button><button data-kind="image">Photos</button><button data-kind="recording">Recordings</button>
+    <span style="flex:1"></span><button id="rescan">Rescan card</button>
+  </div>
+  <div id="alist"></div>
+  <button id="amore" style="width:100%">More</button>
+  <p class="small" id="acount"></p>
+</section>
+
+<section id="memory">
+  <div class="card"><h2>Who Skylar lives with</h2>
+    <p class="small">Plain sentences. Lines starting with # are notes to yourself and are not told to the agent. About 900 characters reach it.</p>
+    <textarea id="profile" spellcheck="true"></textarea>
+    <div class="row" style="margin-top:8px"><button class="primary" id="psave">Save profile</button><span class="small" id="pinfo"></span></div>
+  </div>
+  <div class="card"><h2>Add a note</h2>
+    <input type="text" id="newnote" placeholder="Something to remember for good">
+    <div class="row" style="margin-top:8px"><button id="addnote">Keep as a note</button><button id="addplace">Keep as where we are</button></div>
+  </div>
+  <div class="card"><h2>Purge old conversations</h2>
+    <p id="purgeinfo" class="small"></p>
+    <div class="row"><button id="pminus">&minus; 15 days</button><button id="pplus">+ 15 days</button><span style="flex:1"></span><button class="danger" id="purge">Purge now</button></div>
+  </div>
+  <p class="small" id="msummary"></p>
+  <div id="mlist"></div>
+  <button id="mmore" style="width:100%">More</button>
+</section>
+
+<section id="status">
+  <div class="card"><div class="row"><h2 style="flex:1;margin:0">Status</h2><button id="srefresh">Refresh</button></div><div id="slines" class="text"></div></div>
+  <div class="card"><h2>Recent log</h2><pre id="slog"></pre></div>
+</section>
+</main>
+<div id="note"></div>
+<div id="big"><img alt=""></div>
+
+<script>
+const id = new URLSearchParams(location.search).get('id') || '';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const bytes = s => new TextEncoder().encode(s).length;     // sent with any text to be stored, so a cut-off one is refused
+const fileUrl = p => '/file?id=' + encodeURIComponent(id) + '&p=' + encodeURIComponent(p);
+let noteTimer = 0;
+function note(text) { const n = $('#note'); n.textContent = text; n.style.display = 'block'; clearTimeout(noteTimer); noteTimer = setTimeout(() => n.style.display = 'none', 3500); }
+async function api(op, args = {}) {
+  const r = await fetch('/api', { method: 'POST', body: new URLSearchParams({ id, op, ...args }) });
+  if (r.status === 403) throw new Error('This address is out of date. Scan the code on Skylar again.');
+  if (!r.ok) throw new Error('Skylar answered ' + r.status);
+  return r.json();
+}
+async function call(op, args) { try { const d = await api(op, args); if (d.ok === false) note(d.error || 'That did not work.'); return d; } catch (e) { note(e.message || 'Skylar is not answering.'); return null; } }
+
+// ---- tabs ----
+let tab = 'remote';
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === tab));
+  ({ remote: loadInfo, archive: () => loadArchive(true), memory: loadMemory, status: loadStatus })[tab]();
+});
+
+// ---- remote ----
+function showInfo(d) {
+  if (!d || d.ok === false) return;
+  $('#name').textContent = d.name || 'Skylar';
+  $('#dot').classList.toggle('on', !!d.online);
+  $('#bat').textContent = d.battery + '%' + (d.usb ? ' on USB' : '');
+  $('#apps').innerHTML = (d.apps || []).map((a, i) => `<button data-i="${i}" class="${i === d.app ? 'on' : ''}">${esc(a)}</button>`).join('');
+  $('#apps').querySelectorAll('button').forEach(b => b.onclick = async () => showInfo(await call('select', { i: b.dataset.i })));
+  $('#appname').textContent = (d.apps || [])[d.app] || 'Buttons';
+  const b = d.buttons || {};
+  const slots = [['l', 1, b.l1], ['r', 1, b.r1], ['l', 2, b.l2], ['r', 2, b.r2]];
+  // On the robot a space in a label is where it wraps in a narrow column, sometimes mid-word.
+  const whole = l => ({ 'un lock': 'unlock', 'del ete': 'delete', 're scan': 'rescan' }[l] || l || '');
+  $('#pad').innerHTML = slots.map(([s, i, l]) => `<button data-s="${s}" data-i="${i}" ${l ? '' : 'disabled'}>${esc(whole(l)) || '&nbsp;'}</button>`).join('');
+  $('#pad').querySelectorAll('button').forEach(x => x.onclick = async () => showInfo(await call('press', { side: x.dataset.s, idx: x.dataset.i })));
+  $('#state').textContent = [d.agent && d.agent !== 'idle' ? 'In a conversation (' + d.agent + ')' : '', d.recording ? 'Recording' : '', d.locked ? 'Locked' : ''].filter(Boolean).join(' · ');
+}
+async function loadInfo() { showInfo(await call('info')); }
+setInterval(() => { if (tab === 'remote' && !document.hidden) api('info').then(showInfo).catch(() => {}); }, 3000);
+
+// ---- archive ----
+let aFrom = 0, aKind = '', aTotal = 0;
+// Thumbnails are fetched one at a time: Skylar serves one request at a time, and a queue of a
+// dozen at once would hold up the buttons.
+let loadingImages = false;
+async function loadImages() {
+  if (loadingImages) return;
+  loadingImages = true;
+  for (;;) {
+    const im = document.querySelector('#alist img[data-src]');
+    if (!im) break;
+    const src = im.dataset.src; im.removeAttribute('data-src');
+    await new Promise(done => { im.onload = im.onerror = done; im.src = src; });
+  }
+  loadingImages = false;
+}
+const dur = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+function archiveItem(it) {
+  const el = document.createElement('div'); el.className = 'card item';
+  if (it.kind === 'image') {
+    el.innerHTML = `<img data-src="${fileUrl(it.path)}" alt="photo"><div class="body"><div class="title">${esc(it.label)}</div><div class="small">photo, ${Math.round(it.bytes / 1024)} KB</div><div class="row" style="margin-top:8px"><button class="danger" data-act="del">Delete</button></div></div>`;
+    el.querySelector('img').onclick = () => { $('#big img').src = fileUrl(it.path); $('#big').style.display = 'flex'; };
+  } else {
+    const thumb = it.grabs > 0 ? `<img data-src="${fileUrl(it.path + '/grab_000.jpg')}" alt="">` : '';
+    el.innerHTML = `${thumb}<div class="body"><div class="title">${esc(it.label)}</div><div class="small">recording, ${dur(it.secs)}${it.stereo ? ', interview' : ''}${it.grabs ? ', ' + it.grabs + ' photos' : ''}</div>
+      <div class="row" style="margin-top:8px"><button data-act="play">Play</button><button data-act="text">${it.transcript ? 'Transcript' : (it.transcribing ? 'Transcribing…' : 'Transcribe')}</button><button class="danger" data-act="del">Delete</button></div><div class="out"></div></div>`;
+    el.querySelector('[data-act=play]').onclick = e => { const o = el.querySelector('.out'); if (!o.querySelector('audio')) { o.insertAdjacentHTML('afterbegin', `<audio controls autoplay src="${fileUrl(it.path + '/audio.wav')}"></audio>`); } e.target.disabled = true; };
+    el.querySelector('[data-act=text]').onclick = async e => {
+      if (it.transcript) { const d = await call('transcript', { path: it.path }); if (d && d.text) { let t = el.querySelector('.text'); if (!t) { t = document.createElement('div'); t.className = 'text'; el.querySelector('.out').appendChild(t); } t.textContent = d.text + (d.more ? '\n…' : ''); } }
+      else { const d = await call('transcribe', { path: it.path }); if (d && d.ok) { e.target.textContent = 'Transcribing…'; e.target.disabled = true; note('Sent to be transcribed. Reload the list in a little while.'); } }
+    };
+  }
+  el.querySelector('[data-act=del]').onclick = async () => {
+    if (!confirm('Delete ' + it.label + ' from the card? This cannot be undone.')) return;
+    const d = await call('archive.delete', { path: it.path }); if (d && d.ok) { el.remove(); note('Deleted.'); }
+  };
+  return el;
+}
+async function loadArchive(reset, rescan) {
+  if (reset) { aFrom = 0; $('#alist').innerHTML = ''; }
+  $('#amore').disabled = true;
+  // The card is listed in pages; a filter is applied here, so keep asking until a page's worth is shown or the list ends.
+  let shown = 0;
+  while (shown < 8) {
+    const d = await call('archive', { from: aFrom, n: 12, rescan: rescan ? 1 : 0 }); rescan = false;
+    if (!d || !d.items) break;
+    aTotal = d.total; aFrom += d.items.length;
+    for (const it of d.items) if (!aKind || it.kind === aKind) { $('#alist').appendChild(archiveItem(it)); shown++; }
+    if (!d.items.length || aFrom >= aTotal) break;
+  }
+  $('#amore').disabled = false; $('#amore').style.display = aFrom < aTotal ? '' : 'none';
+  loadImages();
+  $('#acount').textContent = aTotal ? `${aFrom} of ${aTotal} items looked at` : 'Nothing on the card.';
+}
+document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { aKind = b.dataset.kind; document.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x === b)); loadArchive(true); });
+$('#amore').onclick = () => loadArchive(false);
+$('#rescan').onclick = () => loadArchive(true, true);
+$('#big').onclick = () => $('#big').style.display = 'none';
+
+// ---- memory ----
+let mFrom = 0, mTotal = 0;
+function memoryItem(it) {
+  const el = document.createElement('div'); el.className = 'card';
+  el.innerHTML = `<div class="small">${esc(it.when)}${it.note ? ' · kept for good' : (it.secs ? ' · ' + dur(it.secs) : '')}</div><div class="title">${esc(it.title)}</div><div class="text clip">${esc(it.text)}</div><div class="row" style="margin-top:8px"><button data-act="more">Show all</button><button class="danger" data-act="del">Delete</button></div>`;
+  el.querySelector('[data-act=more]').onclick = e => { const c = el.querySelector('.text').classList.toggle('clip'); e.target.textContent = c ? 'Show all' : 'Show less'; };
+  el.querySelector('[data-act=del]').onclick = async () => {
+    if (!confirm('Delete this ' + (it.note ? 'note' : 'conversation') + ' from Skylar\'s memory?')) return;
+    const d = await call('memory.delete', { i: it.i, key: it.key }); if (d && d.ok) { note('Deleted.'); loadMemoryList(true); }
+  };
+  return el;
+}
+function showPurge(d) { if (d) $('#purgeinfo').textContent = `${d.purgeable} conversations and sightings are older than ${d.days} days. Notes, places and the profile are never purged.`; }
+async function loadMemoryList(reset) {
+  if (reset) { mFrom = 0; $('#mlist').innerHTML = ''; }
+  const d = await call('memory', { from: mFrom, n: 10 });
+  if (!d || !d.items) return;
+  mTotal = d.total; mFrom += d.items.length;
+  d.items.forEach(it => $('#mlist').appendChild(memoryItem(it)));
+  $('#mmore').style.display = mFrom < mTotal ? '' : 'none';
+  $('#msummary').textContent = d.summary || '';
+  showPurge(d);
+}
+async function loadMemory() {
+  const p = await call('profile'); if (p) { $('#profile').value = p.text || ''; countProfile(); }
+  loadMemoryList(true);
+}
+function countProfile() { const told = $('#profile').value.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).join(' ').length; $('#pinfo').textContent = told + ' characters told to the agent'; }
+$('#profile').oninput = countProfile;
+$('#psave').onclick = async () => { const t = $('#profile').value.replace(/\r/g, ''); const d = await call('profile.set', { text: t, len: bytes(t) }); if (d && d.ok) note('Profile saved. It is used from the next conversation.'); };
+async function addNote(kind) { const t = $('#newnote').value.trim(); if (!t) return; const d = await call('note.add', { text: t, kind, len: bytes(t) }); if (d && d.ok) { $('#newnote').value = ''; note('Kept.'); loadMemoryList(true); } }
+$('#addnote').onclick = () => addNote('fact'); $('#addplace').onclick = () => addNote('place');
+$('#mmore').onclick = () => loadMemoryList(false);
+async function purgeDays(delta) { const cur = parseInt(($('#purgeinfo').textContent.match(/older than (\d+)/) || [0, 60])[1], 10); showPurge(await call('purge', { days: cur + delta })); }
+$('#pminus').onclick = () => purgeDays(-15); $('#pplus').onclick = () => purgeDays(15);
+$('#purge').onclick = async () => {
+  if (!confirm($('#purgeinfo').textContent + '\n\nPurge them now? This cannot be undone.')) return;
+  const d = await call('purge', { confirm: 1 }); if (d) { note('Removed ' + (d.removed || 0) + '.'); loadMemoryList(true); }
+};
+
+// ---- status ----
+async function loadStatus() {
+  const d = await call('status'); if (!d) return;
+  $('#slines').textContent = ['Network: ' + d.net, 'Voice: ' + d.voice, 'Memory: ' + d.memory, 'Eyes: ' + d.eyes, 'Transcription: ' + d.scribe, 'RAM: ' + d.ram, 'Running for ' + d.uptime + ' minutes'].join('\n');
+  $('#slog').textContent = (d.log || []).join('\n');
+}
+$('#srefresh').onclick = loadStatus;
+
+loadInfo();
+</script>
+</body>
+</html>

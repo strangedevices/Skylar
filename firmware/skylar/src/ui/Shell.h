@@ -21,6 +21,11 @@ class Shell {
   void prev() { goTo((_current + (int)_screens.size() - 1) % (int)_screens.size()); }
   static uint32_t lastDrawUs, lastPushUs;   // profiling
   Screen* current() { return _screens.empty() ? nullptr : _screens[_current]; }
+  // For the web app: the screens by number, and a button pressed from outside.
+  int count() const { return (int)_screens.size(); }
+  int currentIndex() const { return _current; }
+  Screen* at(int i) { return i >= 0 && i < (int)_screens.size() ? _screens[i] : nullptr; }
+  void press(Side side, int appIdx) { if (current() && (appIdx == 1 || appIdx == 2)) { current()->onButton(side, appIdx); _columnsDirty = true; } }
 
  private:
   void drawBorder(uint32_t nowMs);

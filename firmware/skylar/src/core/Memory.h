@@ -39,11 +39,13 @@ bool seenFor(const char* photoPath, char* out, size_t n);   // the description a
 size_t recallSeen(int daysAgo, char* out, size_t n);        // newest first; daysAgo -1 = the latest few
 
 // For the Memory page: conversations and notes as one list, newest first.
-struct Item { bool note; char when[48]; char title[96]; char text[1100]; int seconds; };
+struct Item { bool note; char key[16]; char when[48]; char title[96]; char text[1100]; int seconds; };   // key: checked before a delete, so a stale list cannot remove the wrong thing
 int browseRefresh();                            // rebuild the list from the card; returns its length
 bool browseItem(int i, Item& out);
 bool browseDelete(int i);                       // removes it from the card; refresh afterwards
 int purgeable();                                // conversations older than the purge age (Settings::memoryDays)
+String profile();                               // the profile as stored, "" if none
+bool setProfile(const char* text);              // replaces it (lines as given)
 int purge();                                    // deletes them; notes and the profile are never purged
 
 void console(const String& arg);                // serial "M:<command>", see docs/hardware.md

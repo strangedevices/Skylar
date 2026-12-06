@@ -2,14 +2,17 @@
 #include "../core/Net.h"
 #include "../core/Config.h"
 #include "../core/Clock.h"
+#include "../core/Web.h"
 
 ButtonSpec NetworkScreen::button(Side side, int idx) const {
   if (side == Side::Left && idx == 1) return {Net::enabled() ? "wifi off" : "wifi on"};
+  if (side == Side::Right && idx == 1) return {_qr ? "back" : "web app"};
   return {nullptr};
 }
 
 void NetworkScreen::onButton(Side side, int idx) {
   if (side == Side::Left && idx == 1) Net::setEnabled(!Net::enabled());
+  if (side == Side::Right && idx == 1) { _qr = !_qr; _lastDraw = 0; }
 }
 
 void NetworkScreen::draw(LGFX_Sprite& p, uint32_t now) {
@@ -17,6 +20,18 @@ void NetworkScreen::draw(LGFX_Sprite& p, uint32_t now) {
   _lastDraw = now;
   p.fillScreen(TFT_BLACK);
   p.setFont(&fonts::Font0); p.setTextDatum(top_left);
+  if (_qr) {
+    // The control page's address, with this start-up's code in it. A phone on the same network opens it by scanning.
+    const char* url = Web::url();
+    p.setTextSize(1);
+    if (!url[0]) { p.setTextColor(TFT_LIGHTGREY, TFT_BLACK); p.drawString("Join a Wi-Fi network first:", 10, 100); p.drawString("the page is served over it.", 10, 114); return; }
+    p.fillRect(18, 2, 204, 204, TFT_WHITE);
+    p.qrcode(url, 24, 8, 192, 4);
+    p.setTextColor(TFT_WHITE, TFT_BLACK);
+    size_t n = strlen(url);
+    for (size_t at = 0, line = 0; at < n && line < 3; at += 38, ++line) { char b[40]; size_t k = std::min<size_t>(38, n - at); memcpy(b, url + at, k); b[k] = 0; p.drawString(b, 6, 210 + (int)line * 10); }
+    return;
+  }
   bool on = Net::online();
   auto s = Net::state();
   // tier banner
@@ -51,5 +66,5 @@ void NetworkScreen::draw(LGFX_Sprite& p, uint32_t now) {
   p.setTextColor(TFT_DARKGREY, TFT_BLACK);
   snprintf(line, sizeof line, "internal RAM free %u KB (min %u KB)", (unsigned)(Net::internalFreeNow() / 1024), (unsigned)(Net::internalMinEver() / 1024));
   p.drawString(line, 10, 200);
-  p.drawString("Voice agent and transcription: next", 10, 224);
+  p.drawString("web app: phone control page, by QR code", 10, 224);
 }

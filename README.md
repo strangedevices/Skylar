@@ -26,6 +26,13 @@ and behaviours driven by touch, proximity and movement.
   its audio (ElevenLabs Scribe), split by speaker, and the agent can read the
   last one back or sum it up.
 
+**From a phone or PC**, Skylar serves its own control page: pick a screen and
+press its buttons, browse photos and recordings, read transcripts, edit the
+profile and tidy the memory. Scan the QR code on the Network page ("web app"),
+or run `pwsh scripts/web.ps1` to use it over the USB cable with no network.
+The address carries a code that changes at every start-up; it is plain HTTP,
+for networks you trust.
+
 Not built yet: a USB tether to a host program, a second voice provider, and
 on-device vision. See `docs/spec.md`.
 

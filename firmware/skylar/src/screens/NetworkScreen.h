@@ -11,4 +11,5 @@ class NetworkScreen : public Screen {
   void onButton(Side side, int idx) override;
  private:
   uint32_t _lastDraw = 0;
+  bool _qr = false;                 // showing the web app's address as a code
 };

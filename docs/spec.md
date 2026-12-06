@@ -202,6 +202,7 @@ partition (`partitions_skylar.csv`); no OTA.
 | Memory | profile, notes, conversation transcripts and summaries, things seen; what the agent is told on connect |
 | Eyes | a photo into words, through the second (text-only) agent |
 | Scribe | a recording into words (ElevenLabs speech-to-text), saved beside the audio |
+| Web | the control page served to a phone or PC, and its operations |
 | Mem | keeps internal RAM free: secure-connection buffers go to PSRAM |
 | Settings, Config, Clock, Log | flash preferences, `/skylar.json`, validated RTC, activity log |
 
@@ -270,9 +271,10 @@ microphone and speaker cannot run together on this board.
 - The time-of-flight sensor on PORT.A is fitted and drives approach and
   noticing (4 Dec). Still to do: test it in daylight, and use its range
   beyond 20 cm to notice someone walking up.
-- An admin web app, over USB serial or Wi-Fi, for the jobs that are awkward
-  on a 2" screen or a serial console: editing the profile, reviewing and
-  deleting memories, Wi-Fi networks and keys, settings, the log.
+- The web control page (6 Dec) covers the archive, the memory, the profile
+  and a remote for every screen, over Wi-Fi (QR code on the Network page) or
+  the USB cable (`scripts/web.ps1`). Still to do there: Wi-Fi networks and
+  keys, settings, things seen, and playing recordings over the cable.
 - Richer low-battery behaviour.
 - NFC, IR and BLE are present in the hardware and unused.
 

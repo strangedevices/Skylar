@@ -27,6 +27,7 @@
 #include "core/Memory.h"
 #include "core/Eyes.h"
 #include "core/Scribe.h"
+#include "core/Web.h"
 #include "core/Archive.h"
 #include "core/VoiceCache.h"
 #include "core/Settings.h"
@@ -396,6 +397,8 @@ void setup() {
   // The UI loop must win over the ESP-SR feed/detect tasks (priority 5): it is
   // light (touch polling, a face frame every 66-125 ms) and they take the rest.
   vTaskPrioritySet(nullptr, 6);
+  Serial.setRxBufferSize(4096);         // the web app over the cable sends whole texts on one line; the default 256 bytes cut a profile short.
+                                        // Internal RAM: 16 KB here took the start-up low from 33 KB to 15 KB, so the sender paces long lines instead.
   Serial.begin(115200);
   // Native USB CDC: with a PC attached but no terminal reading, every write
   // blocks until its timeout (default 100 ms). A tap logs several lines, so
@@ -458,6 +461,7 @@ void setup() {
   shell.addScreen(&logScreen);
   shell.setTier(Tier::Local);
   shell.begin(d);
+  Web::begin(&shell);
   stage("shell");
   M5.Speaker.tone(660, 80); delay(100); M5.Speaker.tone(880, 120);
   LOGF("ready: psram %u KB free, bat %d%%", (unsigned)(ESP.getFreePsram() / 1024), M5.Power.getBatteryLevel());
@@ -572,6 +576,13 @@ static void serialConsole() {
         if (bar > 0) { String from = v.substring(0, bar), to = v.substring(bar + 1); bool ok = SD.exists(from) && !SD.exists(to) && SD.rename(from, to); LOGF("card: %s -> %s %s", from.c_str(), to.c_str(), ok ? "renamed" : "NOT renamed"); }
         break;
       }
+      case 'W': {                                                                          // W:op=...&name=value  one web-app operation over the cable (scripts/web.ps1)
+        String r = Web::api(arg());
+        Serial.println("--- web ---");
+        for (size_t i = 0, n = r.length(); i < n; i += 128) { Serial.write((const uint8_t*)r.c_str() + i, std::min<size_t>(128, n - i)); delay(2); }
+        Serial.println("\n--- end ---");
+        break;
+      }
       case 'M': Memory::console(arg()); break;                                             // M:list and friends: what Skylar remembers
       case 'D': Serial.println("--- /skylar ---"); listTree("/skylar", 0); Serial.println("--- end ---"); break;
       default: break;
@@ -651,6 +662,7 @@ void loop() {
   VoiceCache::setAllowed(Net::online() && !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle &&
                          !Interview::active() && !Camera::isLive() && !Personality::asleep());
   Memory::update(now);
+  Web::update(now);
   Memory::setAllowed(Net::online() && !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle &&
                      !Interview::active() && !Camera::isLive() && !Speech::isSpeaking());
   shell.setTier(Net::online() ? Tier::Online : Tier::Local);
