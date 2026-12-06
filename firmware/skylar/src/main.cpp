@@ -153,7 +153,7 @@ static void bodyState(char* out, size_t n) {
 }
 
 static void deviceStatus(char* out, size_t n) {
-  if (millis() - Archive::lastScanMs() > 60000 || Archive::lastScanMs() == 0) Archive::rescan();
+  // The index is kept up to date as things are made and deleted: no read of the card here (it used to take seconds, mid-conversation).
   int photos = 0, recs = 0;
   for (auto& it : Archive::items()) { if (it.kind == Archive::Kind::Image) ++photos; else ++recs; }
   int rssi = Net::rssi();
@@ -179,7 +179,6 @@ static bool eyesStart(const char* path, const char* question, int who) {
 // The most recent photo: this run's, else the newest image on the card.
 static bool newestPhoto(char* out, size_t n) {
   if (Camera::lastSaved()[0]) { strncpy(out, Camera::lastSaved(), n - 1); out[n - 1] = 0; return true; }
-  if (Archive::lastScanMs() == 0) Archive::rescan();
   for (auto& it : Archive::items()) if (it.kind == Archive::Kind::Image) { strncpy(out, it.path, n - 1); out[n - 1] = 0; return true; }
   return false;
 }
@@ -209,7 +208,6 @@ static bool newestRecording(char* out, size_t n) {
     if (session[0]) { snprintf(out, n, "%s/%s/audio.wav", dayPath, session); if (SD.exists(out)) return true; }
   }
   // Only recordings made with the clock unset: fall back to the archive's order.
-  if (Archive::lastScanMs() == 0) Archive::rescan();
   for (auto& it : Archive::items()) if (it.kind == Archive::Kind::Recording) { snprintf(out, n, "%s/audio.wav", it.path); return true; }
   return false;
 }// What the last recording said, for the agent. Starts the transcription if there is none yet.
@@ -466,6 +464,7 @@ void setup() {
   M5.Speaker.tone(660, 80); delay(100); M5.Speaker.tone(880, 120);
   LOGF("ready: psram %u KB free, bat %d%%", (unsigned)(ESP.getFreePsram() / 1024), M5.Power.getBatteryLevel());
   if (Settings::locked()) { Speech::setMuted(true); Proximity::setLocked(true); }   // before the greeting: locked means silent from the start
+  if (sdOk) Archive::refresh();          // read in the background from here: the Archive page never waits for it
   Personality::event(Personality::Event::Boot);
 }
 
@@ -663,6 +662,8 @@ void loop() {
                          !Interview::active() && !Camera::isLive() && !Personality::asleep());
   Memory::update(now);
   Web::update(now);
+  // The card index is read in slices, and not while audio is being captured or played from the card.
+  Archive::update(now, !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle && !Interview::active() && !Camera::isLive());
   Memory::setAllowed(Net::online() && !Agent::active() && !Listen::isListening() && Recorder::state() == Recorder::State::Idle &&
                      !Interview::active() && !Camera::isLive() && !Speech::isSpeaking());
   shell.setTier(Net::online() ? Tier::Online : Tier::Local);

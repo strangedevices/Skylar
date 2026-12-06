@@ -58,7 +58,7 @@ void Gimbal::turnYawBy(int deltaDeg) {
   // instead of crossing them; a move that starts on a detent may leave it.
   static const int kDetents[] = {0, 90, -90};
   for (int d : kDetents) {
-    if (abs(cur - d) <= 2) continue;
+    if (abs(cur - d) <= 6) continue;      // "on" a detent: the head settles 3 to 4 degrees off the line it was sent to, and at 2 a turn to the left from rest was clipped to the centre every time and went nowhere
     if ((cur < d && target > d) || (cur > d && target < d)) target = d;
   }
   M5StackChan.Motion.moveYaw(target * 10, 400);

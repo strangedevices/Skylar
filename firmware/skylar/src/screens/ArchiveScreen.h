@@ -17,6 +17,8 @@ class ArchiveScreen : public Screen {
  private:
   int _index = 0;
   bool _dirty = true;
+  bool _wantNewest = false;       // show the newest image once the index is there
+  uint32_t _rev = 0;              // the index revision last drawn
   int _dragAcc = 0;
   uint32_t _confirmUntil = 0;     // delete asks for a second press within this time
   char _note[40] = {0};

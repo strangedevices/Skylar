@@ -195,6 +195,7 @@ void Recorder::stopRecording() {
   M5.Speaker.begin();
   Gimbal::setPowered(true);
   st = State::Idle; lvl = 0;
+  Archive::addedRecording(session, 44 + bytesWritten, recStereo ? 2 : 1, grabs);
   LOGF("recorder: stopped, %.1f s%s, %d grabs, %lu dropped chunks", bytesWritten / (float)(kRate * 2 * (recStereo ? 2 : 1)), recStereo ? " stereo" : "", grabs, (unsigned long)capDropped);
 }
 
@@ -224,7 +225,7 @@ bool Recorder::play(const char* path) {
 bool Recorder::playLast() {
   if (!lastPath[0]) {
     // Nothing recorded since boot: fall back to the newest session on the card.
-    Archive::rescan();
+    if (!Archive::ready()) Archive::rescan();          // only in the first seconds after start-up, before the index has been read
     for (const auto& it : Archive::items())
       if (it.kind == Archive::Kind::Recording && it.bytes > 44) {
         snprintf(lastPath, sizeof lastPath, "%s/audio.wav", it.path);

@@ -10,7 +10,9 @@
 #include "Agent.h"
 #include "Archive.h"
 #include "Config.h"
+#include "Dance.h"
 #include "Eyes.h"
+#include "Gimbal.h"
 #include "Log.h"
 #include "Memory.h"
 #include "Net.h"
@@ -48,6 +50,7 @@ void info(JsonDocument& d) {
   d["locked"] = Settings::locked();
   d["agent"] = Agent::stateName();
   d["recording"] = Recorder::state() == Recorder::State::Recording;
+  d["yaw"] = Gimbal::yaw(); d["pitch"] = Gimbal::pitch(); d["rest"] = Gimbal::pitchHome();
   if (!shell) return;
   d["app"] = shell->currentIndex();
   JsonArray apps = d["apps"].to<JsonArray>();
@@ -84,6 +87,18 @@ void run(const Arg& arg, JsonDocument& d) {
     if (shell && (idx == 1 || idx == 2)) shell->press(arg("side") == "r" ? Side::Right : Side::Left, idx);
     Personality::noteActivity(); info(d); return;
   }
+  // The head. Up and down also set the resting pitch, as a swipe on the head does. Left and right are Skylar's own.
+  if (op == "head") {
+    String m = arg("move");
+    if (Agent::active() || Personality::asleep() || Dance::active() || Recorder::state() == Recorder::State::Recording) { info(d); d["ok"] = false; d["error"] = "the head is not free to move just now (talking, recording, dancing or asleep)"; return; }
+    if (m == "up") Gimbal::nudgePitch(+8);
+    else if (m == "down") Gimbal::nudgePitch(-8);
+    else if (m == "left") Gimbal::turnYawBy(+15);
+    else if (m == "right") Gimbal::turnYawBy(-15);
+    else if (m == "home") Gimbal::home();
+    else { d["ok"] = false; d["error"] = "unknown move"; return; }
+    Personality::noteActivity(); info(d); return;
+  }
   if (op == "status") {
     d["net"] = String(Net::stateName()) + " " + Net::ssidPlain() + ", " + Net::ip() + ", " + Net::rssi() + " dBm";
     d["voice"] = VoiceCache::statusText(); d["memory"] = Memory::statusText(); d["eyes"] = Eyes::statusText(); d["scribe"] = Scribe::statusText();
@@ -95,7 +110,8 @@ void run(const Arg& arg, JsonDocument& d) {
   }
   // ---- archive ----
   if (op == "archive") {
-    if (Archive::lastScanMs() == 0 || arg("rescan") == "1") Archive::rescan();
+    if (arg("rescan") == "1" || (!Archive::ready() && !Archive::scanning())) Archive::refresh();
+    d["scanning"] = Archive::scanning(); d["found"] = Archive::found();
     const auto& items = Archive::items();
     int from = std::max(0, (int)arg("from").toInt()), n = constrain(arg("n").toInt(), 1, 30);
     d["total"] = (int)items.size(); d["from"] = from;

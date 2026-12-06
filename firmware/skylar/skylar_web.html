@@ -29,6 +29,8 @@ section.on { display:block; }
 .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:8px; }
 .pad { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .pad button { min-height:64px; font-size:18px; }
+.dpad { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; max-width:300px; margin:0 auto; }
+.dpad button { min-height:56px; font-size:18px; }
 .item { display:flex; gap:10px; align-items:flex-start; }
 .item img { width:96px; height:72px; object-fit:cover; border-radius:8px; background:var(--line); flex:none; }
 .item .body { flex:1; min-width:0; }
@@ -56,6 +58,14 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:0; }
 <section id="remote" class="on">
   <div class="card"><h2>Screen</h2><div class="grid" id="apps"></div></div>
   <div class="card"><h2 id="appname">Buttons</h2><div class="pad" id="pad"></div><p class="small" id="state"></p></div>
+  <div class="card"><h2>Head</h2>
+    <div class="dpad">
+      <span></span><button data-move="up" aria-label="Tilt up">&#9650;</button><span></span>
+      <button data-move="left" aria-label="Turn to Skylar's left">&#9664;</button><button data-move="home">centre</button><button data-move="right" aria-label="Turn to Skylar's right">&#9654;</button>
+      <span></span><button data-move="down" aria-label="Tilt down">&#9660;</button><span></span>
+    </div>
+    <p class="small" id="headinfo"></p>
+  </div>
 </section>
 
 <section id="archive">
@@ -132,16 +142,18 @@ function showInfo(d) {
   const b = d.buttons || {};
   const slots = [['l', 1, b.l1], ['r', 1, b.r1], ['l', 2, b.l2], ['r', 2, b.r2]];
   // On the robot a space in a label is where it wraps in a narrow column, sometimes mid-word.
-  const whole = l => ({ 'un lock': 'unlock', 'del ete': 'delete', 're scan': 'rescan' }[l] || l || '');
+  const whole = l => ({ 'un lock': 'unlock', 'del ete': 'delete', 're scan': 'rescan', 'shut ter': 'shutter' }[l] || l || '');
   $('#pad').innerHTML = slots.map(([s, i, l]) => `<button data-s="${s}" data-i="${i}" ${l ? '' : 'disabled'}>${esc(whole(l)) || '&nbsp;'}</button>`).join('');
   $('#pad').querySelectorAll('button').forEach(x => x.onclick = async () => showInfo(await call('press', { side: x.dataset.s, idx: x.dataset.i })));
+  $('#headinfo').textContent = 'Turned ' + (d.yaw === 0 ? 'straight ahead' : Math.abs(d.yaw) + '\u00b0 to its ' + (d.yaw > 0 ? 'left' : 'right')) + ', tilted ' + d.pitch + '\u00b0 (rests at ' + d.rest + '\u00b0). Left and right are Skylar\u2019s own. Up and down also set where it rests.';
   $('#state').textContent = [d.agent && d.agent !== 'idle' ? 'In a conversation (' + d.agent + ')' : '', d.recording ? 'Recording' : '', d.locked ? 'Locked' : ''].filter(Boolean).join(' · ');
 }
 async function loadInfo() { showInfo(await call('info')); }
+document.querySelectorAll('[data-move]').forEach(b => b.onclick = async () => { showInfo(await call('head', { move: b.dataset.move })); setTimeout(loadInfo, 1200); });
 setInterval(() => { if (tab === 'remote' && !document.hidden) api('info').then(showInfo).catch(() => {}); }, 3000);
 
 // ---- archive ----
-let aFrom = 0, aKind = '', aTotal = 0;
+let aFrom = 0, aKind = '', aTotal = 0, rescanning = false;
 // Thumbnails are fetched one at a time: Skylar serves one request at a time, and a queue of a
 // dozen at once would hold up the buttons.
 let loadingImages = false;
@@ -180,12 +192,16 @@ function archiveItem(it) {
 }
 async function loadArchive(reset, rescan) {
   if (reset) { aFrom = 0; $('#alist').innerHTML = ''; }
+  if (rescan) rescanning = true;
   $('#amore').disabled = true;
   // The card is listed in pages; a filter is applied here, so keep asking until a page's worth is shown or the list ends.
   let shown = 0;
   while (shown < 8) {
     const d = await call('archive', { from: aFrom, n: 12, rescan: rescan ? 1 : 0 }); rescan = false;
     if (!d || !d.items) break;
+    // Skylar reads its card in the background: until the list is whole, say so and ask again shortly.
+    if (d.scanning && (!d.total || rescanning)) { $('#acount').textContent = 'Reading the card… ' + (d.found || 0) + ' found so far'; rescanning = true; setTimeout(() => loadArchive(true), 1500); $('#amore').style.display = 'none'; return; }
+    rescanning = false;
     aTotal = d.total; aFrom += d.items.length;
     for (const it of d.items) if (!aKind || it.kind === aKind) { $('#alist').appendChild(archiveItem(it)); shown++; }
     if (!d.items.length || aFrom >= aTotal) break;

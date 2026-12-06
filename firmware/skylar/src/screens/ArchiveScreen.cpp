@@ -31,16 +31,16 @@ ButtonSpec ArchiveScreen::button(Side side, int idx) const {
   return {_confirmUntil > millis() ? "sure?" : "del ete"};
 }
 
+// Opening the page reads nothing from the card: the index is kept up to date in the background
+// (reading it here stalled the whole device for four seconds).
 void ArchiveScreen::onEnter() {
-  Archive::rescan();
+  if (!Archive::ready() && !Archive::scanning()) Archive::refresh();
   if (_index >= (int)Archive::items().size()) _index = 0;
   _dirty = true;
 }
 
 void ArchiveScreen::showNewestImage() {
-  Archive::rescan();
-  const auto& items = Archive::items();
-  for (int i = 0; i < (int)items.size(); ++i) if (items[i].kind == Kind::Image) { _index = i; break; }
+  _wantNewest = true;
   _dirty = true;
 }
 
@@ -59,7 +59,7 @@ void ArchiveScreen::onButton(Side side, int idx) {
     else if (!items.empty() && items[_index].kind == Kind::Recording) {
       char wav[128]; snprintf(wav, sizeof wav, "%s/audio.wav", items[_index].path);
       if (!Recorder::play(wav)) { strcpy(_note, "cannot play"); _noteUntil = millis() + 2000; }
-    } else onEnter();
+    } else { Archive::refresh(); strcpy(_note, "reading the card"); _noteUntil = millis() + 2500; }
     _dirty = true; return;
   }
   // delete with confirmation
@@ -99,6 +99,22 @@ void ArchiveScreen::draw(LGFX_Sprite& p, uint32_t now) {
   { static uint32_t lastTick = 0; if (Scribe::busy() && now - lastTick > 700) { lastTick = now; _dirty = true; } }
   static Recorder::State lastState = Recorder::State::Idle;
   if (Recorder::state() != lastState) { lastState = Recorder::state(); _dirty = true; }
+  if (Archive::revision() != _rev) { _rev = Archive::revision(); if (_index >= (int)Archive::items().size()) _index = 0; _dirty = true; }
+  if (!Archive::ready()) {                       // the first read after start-up is still going
+    static uint32_t lastTick = 0;
+    if (now - lastTick < 300 && !_dirty) return;
+    lastTick = now; _dirty = false;
+    p.fillScreen(TFT_BLACK); p.setFont(&fonts::Font0); p.setTextDatum(top_left);
+    p.setTextSize(2); p.setTextColor(TFT_DARKGREY, TFT_BLACK); p.drawString("reading the card", 20, 96);
+    p.setTextSize(1); char c[32]; snprintf(c, sizeof c, "%d found so far", Archive::found()); p.drawString(c, 20, 122);
+    return;
+  }
+  if (_wantNewest) {
+    _wantNewest = false;
+    const auto& all = Archive::items();
+    for (int i = 0; i < (int)all.size(); ++i) if (all[i].kind == Kind::Image) { _index = i; break; }
+    _dirty = true;
+  }
   if (!_dirty) return;
   _dirty = false;
   const auto& items = Archive::items();

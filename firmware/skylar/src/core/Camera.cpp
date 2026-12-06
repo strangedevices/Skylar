@@ -1,4 +1,5 @@
 #include "Camera.h"
+#include "Archive.h"
 #include <SD.h>
 #include "Log.h"
 
@@ -71,6 +72,6 @@ bool Camera::saveJpeg(const char* path, int quality) {
   if (f) f.close();
   free(jpg);
   if (!wrote) LOGF("camera: write failed %s", path);
-  else { strncpy(lastPath, path, sizeof lastPath - 1); ++nSaved; }
+  else { strncpy(lastPath, path, sizeof lastPath - 1); ++nSaved; if (!strncmp(path, "/skylar/images/", 15)) Archive::added(path, n); }
   return wrote;
 }

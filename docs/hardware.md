@@ -676,3 +676,21 @@ Three changes: the buffer is 4 KB (16 KB cost too much internal RAM: the start-u
 with its byte length and is refused if it arrives a different size. Internal RAM free with the server running:
 94 KB online and idle.
 The browser's own lazy image loading never fired in the test pane; thumbnails are fetched one at a time by the page.
+
+Head control on the web page (6 Dec): up, down, left, right and centre on the Remote tab (`op=head`), refused
+while talking, recording, dancing or asleep, when the servos are unpowered or busy. Testing it showed a turn
+to Skylar's left from rest did nothing, by voice as well: the head settles 3 to 4 degrees right of centre, a
+turn may not cross the centre "detent" unless it starts on it, and "on it" meant within 2 degrees, so every
+left turn was clipped to the centre it was already at. The tolerance is now 6 degrees.
+
+## Archive index, 6 Dec 2026
+
+Opening the Archive page read the whole card every time: 4.4 s for about 300 items, with the display, touch
+and the web remote frozen for the length of it. The agent's `get_status` did the same in the middle of a
+conversation (its "stale after a minute" test compared the clock with how long the last read took, so it was
+always true). The index is now read once after start-up in slices of at most 6 ms a main-loop pass (317 items:
+7.5 s of work spread over 25 s, paused while audio is being captured or the camera is live) and kept from then
+on: a new photo or recording is put in as it is made, a deleted one taken out, and nothing reads the card to
+open the page. "re scan" and the web page's rescan start another background read; the old index stays in use
+until the new one is whole. Stepping Camera, Archive, Memory, Archive a second apart now logs them a second
+apart; the longest main-loop pass in that stretch was 0.36 s (the camera starting), where it was 4.4 s.
