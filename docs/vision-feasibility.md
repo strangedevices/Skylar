@@ -6,7 +6,7 @@ on-device vision models realistically become part of Skylar, alongside
 speech recognition, speech synthesis and, soon, network code?
 
 **Short answer: yes for one narrow, valuable job, and no for the broad
-"visual attention" pipeline in the research notes.** A face or person
+"visual attention" pipeline first sketched for it.** A face or person
 detector run in short glances is affordable and would give Skylar something
 it lacks: knowing whether someone is there, and where, beyond the 22 cm its
 proximity sensor can see. Continuous multi-model watching, object labelling
@@ -57,7 +57,7 @@ only about 10 percent. A custom-built core (optimised for speed, 64 KB data
 cache) might close some of the gap. That is untested and is a significant
 change to the build.
 
-## Against the research notes
+## Against the first sketch
 
 - "ESP-DL human detection at 15-25+ fps" and "an ambient watch loop at
   10-15 fps": not on this build. The best case is about 8 fps for the small
@@ -71,8 +71,8 @@ change to the build.
   faster. It needs an exported model (an Edge Impulse project or the TFLM
   person-detection example data) and was not tested. Worth a follow-up only
   if the ESP-DL face model proves too slow in use.
-- 1000-class or 80-class labelling on device: no. That is what the cloud
-  tier is for, and the notes' escalation idea (send a JPEG when something
+- 1000-class or 80-class labelling on device: no. That is what the online
+  tier is for, and the idea of escalating (send a JPEG when something
   interesting is seen) fits Skylar's fall-forward design well. A still is
   already 12-15 KB.
 
@@ -87,8 +87,7 @@ Treat local vision as an occasional **glance**, not a stream:
    or two of frames answers "is someone facing me, and where".
 3. **What it buys**:
    - turn the head to face the person on attention, instead of to centre;
-   - set the resting pitch from where faces actually are, the "more
-     sophisticated vision-based method" the gimbal notes anticipate;
+   - set the resting pitch from where faces actually are;
    - notice someone looking at Skylar from across a desk, beyond proximity
      range;
    - frame photos and interview shots on the face.
@@ -102,7 +101,7 @@ Treat local vision as an occasional **glance**, not a stream:
 
 Estimated integration cost if it goes ahead: a repartition (app slot to
 7 MB), a `Vision` module that owns the camera for a glance and reports a
-face box, and personality hooks. Perhaps two sessions of work.
+face box, and personality hooks.
 
 ## Intended use (decided 24 Nov 2026)
 

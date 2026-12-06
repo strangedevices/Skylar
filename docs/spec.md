@@ -16,7 +16,7 @@ choices are in [hardware.md](hardware.md).
 |---|---|---|---|
 | Local | always (red border) | state-machine personality, voice commands, local speech, recorder, interview, camera, archive, gimbal behaviours, proximity | built |
 | Tethered | USB host program or LAN backend reachable | LLM conversation, STT, better TTS, image captioning through the host's keys | planned |
-| Online | Wi-Fi with internet and keys in config (green border) | ElevenLabs voice agent, memory across conversations, photos described in words, stock phrases in the agent's voice (built); OpenAI voice agent, transcription, captions for the archive (planned) | built, growing |
+| Online | Wi-Fi with internet and keys in config (green border) | ElevenLabs voice agent, memory across conversations, photos described in words, stock phrases in the agent's voice, transcripts of recordings, a control page for a phone (built); a second voice provider, captions for the archive (planned) | built, growing |
 
 The tier is detected continuously and shown by the border colour: green
 online, red local (amber is reserved for tethered). Moving between tiers must never interrupt a
@@ -53,7 +53,7 @@ Skylar is not a wake-word device. It comes to attention on:
 - a hand within about 12 cm of the front for a quarter of a second (Face
   screen only, and not while the screen is being touched).
 
-Attention opens a ten-second listening window. A grey "listening..." bar
+Attention opens a ten-second listening window. A grey "hang on a sec ..." bar
 appears, then turns cyan with "speak now" after about a second, once the
 audio front end has a noise baseline. A recognised command lands about three
 seconds after it is spoken.
@@ -125,8 +125,8 @@ any --(dance command or page)--> Dancing --(attention or 60 s)--> Attentive
   and shouts, until attention (after five seconds) or sixty seconds.
 - **Voice.** Skylar is curious, a little cheeky and fond of company. Lines
   are reactions, not status reports ("Interesting.", "Well well.", "Suit
-  yourself.", "Nighty night."), so that the local personality and a later
-  cloud speech agent feel like the same creature. Remarks are never closer
+  yourself.", "Nighty night."), so that the local personality and the online
+  voice agent feel like the same creature. Remarks are never closer
   than six seconds apart and never repeat back to back. **Lock** (the Face button, or "be quiet") silences
   all speech and switches the proximity sensor's reactions off, for carrying Skylar about:
   no approach attention, no noticing, no wake from sleep by a hand. Everything else carries on.
@@ -210,7 +210,7 @@ partition (`partitions_skylar.csv`); no OTA.
 `src/screens` one class per screen. The audio path is half duplex: the
 microphone and speaker cannot run together on this board.
 
-## 10. Next: fall-forward
+## 10. Online: what is built, and what is next
 
 1. **Network page**: done 25 Nov. Wi-Fi joins the first network from
    `/skylar.json` that is in range, the border turns green when the
@@ -261,8 +261,7 @@ microphone and speaker cannot run together on this board.
 8. **Local vision glances** (stretch): face triggering and tracking, and simple
    events such as a raised hand, during look-arounds, gated by ambient light
    and proximity. Feasible in short glances; see
-   [vision-feasibility.md](vision-feasibility.md). After Wi-Fi, once the
-   internal RAM left over is known.
+   [vision-feasibility.md](vision-feasibility.md).
 
 ## 11. Open items
 

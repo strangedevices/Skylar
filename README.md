@@ -106,7 +106,8 @@ partition (the path is inside the PlatformIO framework package):
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 --port COM4 write_flash 0xC10000 <framework-arduinoespressif32-esp32s3-libs>/esp_sr/srmodels.bin
 ```
 
-The upload port is set to COM4 in the `platformio.ini` files. An SD card is
+The upload port is set to COM4 in the `platformio.ini` files and is the default in the scripts (`-Port`);
+change it to your own. The scripts are PowerShell 7 and were written on Windows. An SD card is
 expected; Skylar creates its `/skylar` folders on first use. That is all the
 local mode needs.
 
@@ -147,7 +148,16 @@ Conversations use the ElevenLabs account's paid minutes.
 
 ## Licences
 
-This repository is under the MIT licence (see `LICENSE`). `src/core/sr/sky_sr.c`
-is a modified copy of arduino-esp32's ESP_SR layer (LGPL-2.1). The Pico engine
-comes from esp-picotts (Apache 2.0) with its SVOX language data. The ToF
-sensor is driven by pololu's VL53L0X library (MIT), fetched by PlatformIO.
+This repository's own code and documents are under the MIT licence (see
+`LICENSE`). Parts that come from elsewhere keep their own terms:
+
+- `firmware/skylar/src/core/sr/sky_sr.c` is a modified copy of a file from
+  arduino-esp32's ESP_SR library (Espressif). Its original notice, "Unlicense
+  OR CC0-1.0", is kept at the top of the file.
+- The Pico speech engine is DiUS's esp-picotts (Apache 2.0), a git submodule,
+  with SVOX's language data. `firmware/lib/picotts/src/esp_picotts.c` is an
+  adapted copy of one of its files, with its notice kept.
+- Fetched by PlatformIO at build time, each under its own licence: M5Stack's
+  M5StackChan, M5Unified and M5GFX, ArduinoJson, and pololu's VL53L0X.
+- ElevenLabs is a paid service with its own terms; nothing of theirs is in
+  this repository.

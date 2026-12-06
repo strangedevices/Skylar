@@ -1,6 +1,6 @@
 /*
- * SKYLAR: copy of arduino-esp32's libraries/ESP_SR/src/esp32-hal-sr.c (LGPL-2.1,
- * Espressif Systems) with public functions prefixed sky_ and one change marked
+ * SKYLAR: copy of arduino-esp32's libraries/ESP_SR/src/esp32-hal-sr.c (Espressif
+ * Systems; its own notice follows) with public functions prefixed sky_ and one change marked
  * SKYLAR: MultiNet state is reset on entering command mode.
  *//*
  * SPDX-FileCopyrightText: 2015-2022 Espressif Systems (Shanghai) CO LTD

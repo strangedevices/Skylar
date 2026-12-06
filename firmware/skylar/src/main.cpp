@@ -492,7 +492,7 @@ static void serialConsole() {
     char ch = (char)Serial.read();
     auto arg = [&]() { String v; if (Serial.peek() == ':') { Serial.read(); v = Serial.readStringUntil('\n'); v.trim(); } return v; };
     switch (ch) {
-      case '?': Serial.println("r log | q status | a attention | g talk to the agent | K listen | P:<pitch> Y:<text> say | H:<id> command | n p screens | j look | ! dance | f profiler | t sr trace | x zone trace | Z capture windows | R:<wav> replay | C:<id>:<phrase> C:clear C:apply C:defaults | T:<thr> | A:<n> N:<n> prox | X:<path> dump | D list card | M:<command> memory (M:help)"); break;
+      case '?': Serial.println("r log | q status | a attention | g talk to the agent | K listen | P:<pitch> Y:<text> say | H:<id> command | n p screens | j look | ! dance | f profiler | t sr trace | x zone trace | Z capture windows | R:<wav> replay | C:<id>:<phrase> C:clear C:apply C:defaults | T:<thr> | A:<n> N:<n> prox | X:<path> dump | V:<from>|<to> rename | D list card | I range sensor | G:<wav> G:text:<sentence> agent bench | E eyes | S transcription | M:<command> memory (M:help) | W:op=... web page operation. See docs/hardware.md, Serial console"); break;
       case 'r': Serial.println("--- log dump ---"); for (int i = 0; i < Log::count(); ++i) Serial.println(Log::line(i)); Serial.println("--- end ---"); break;
       case 'q': {
         auto ck = Clock::now();

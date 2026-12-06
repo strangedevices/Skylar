@@ -1,7 +1,15 @@
 # Skylar hardware: M5Stack StackChan (SKU K151)
 
+The hardware, and a dated log of what was measured and learned while building
+on it. **It is a log, not a manual:** entries are in the order things were
+found, and a later entry often corrects an earlier one (the earlier one is
+left as written, since the wrong turn is part of the finding). For what
+Skylar does today, read [spec.md](spec.md); for the current serial commands,
+the "Serial console" section here.
+
 Verified on the bench 16 Nov 2026 with the `firmware/hello` bring-up sketch.
-Device on this machine: COM4 (ESP32-S3 native USB, VID 303A PID 1001).
+The device appears as an ESP32-S3 native USB serial port (VID 303A PID 1001);
+the examples here use COM4.
 
 ## What the unit is
 A StackChan is a CoreS3 head on a motorised body. Ours is a **full CoreS3**
@@ -63,7 +71,7 @@ Free for expansion: the three Grove ports only.
 ## Software landscape
 - `m5stack/M5Unified` 0.2.29 (verified build) and 0.3.0; `M5GFX` 0.3.0.
 - `m5stack/M5StackChan` 1.1.1 on the PlatformIO registry: official BSP
-  (servos, LEDs, touch zones, IR, NFC, battery). Not yet tried.
+  (servos, LEDs, touch zones, IR, NFC, battery). This is what Skylar uses.
 - `mongonta0716/stackchan-arduino` 0.0.9: community library from the
   original Stack-chan ecosystem (Avatar face etc.).
 - Factory firmware source: https://github.com/m5stack/StackChan (device,
@@ -148,8 +156,8 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
   writes, the capture ring, the top sensor, auto angle sync, torque release
   or the display. Skylar cuts servo power while recording.
 - Servo torque held on adds low-frequency hum (peak ~1700).
-- Tools: `W` dumps the last WAV as base64 over serial; analyse with the
-  scratch script (peak, clipping, RMS, zero-crossing rate per 200 ms).
+- Method: dump a WAV from the card as base64 over serial (`X:<path>`) and
+  measure peak, clipping, RMS and zero-crossing rate per 200 ms on a PC.
 
 ## Display crosstalk, 16 Nov 2026
 - A bright block that changes quickly (the blinking eye) shows a faint column
@@ -192,9 +200,9 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
 - MultiNet misses speech in the first second of a window: the AFE needs a
   noise baseline first. Replaying the same window audio with 1 s of silence
   prepended recognised it. Skylar cues "speak now" ~0.9 s after the mic opens.
-  Debug tools: serial `Z` records each window to /skylar/listen-debug.wav,
-  `V` keeps it as replay.wav, `v` toggles replaying that file through the
-  recogniser instead of the mic, `M` cycles the extra fill gain.
+  Debug tools at the time: recording each window to a WAV and replaying it
+  through the recogniser in place of the microphone (now serial `Z` and
+  `R:<path>`, see "Serial console").
 - Only the first listening window after boot recognised anything: the Arduino
   ESP_SR layer never resets MultiNet, so a window that ends without a result
   leaves the model mid-detection and later windows time out mid-phrase.
@@ -269,8 +277,6 @@ Sources: M5Stack K151 docs, Zephyr board docs, CNX Software (Jan 2026).
 - Stereo capture: mic config `stereo = true`, `input_channel = input_stereo`,
   `record(..., stereo = true)`; array length counts int16 elements. The two
   channels are distinct (correlation 0.69 in a quiet room).
-- PowerShell `-replace` expands `$'` in the replacement to the text after the
-  match; use `String.Replace` for code containing dollar signs.
 
 ## RTC reads, 24 Nov 2026
 - The BM8563 on the internal I2C bus returns an occasional corrupt read
@@ -314,7 +320,16 @@ keys, or `KEY:argument` ended by a newline. `?` prints this list.
 | `T:<x>` | MultiNet detection threshold |
 | `A:<n>` `N:<n>` | proximity attention / notice thresholds, counts above baseline |
 | `X:<path>` | dump a file from the card as base64 |
+| `V:<from>\|<to>` | rename a file on the card |
 | `D` | list the `/skylar` tree |
+| `P:<50..200>` | pitch of the local voice, percent |
+| `Y:<text>` | say this with the local voice |
+| `I` `I:trace` | scan PORT.A and print the ToF distance; log distances |
+| `G:<wav>` `G:text:<sentence>` `G:trace` `G:gate:1\|0\|x` | bench hooks for the agent: the next conversation hears a file, or a sentence turned into speech, in place of the room; log every message; force the close-talk gate |
+| `E` `E:id:<id>` `E:bg:0\|1` `E:look[:question]` `E:last[:question]` `E:seen` | eyes: status, the eyes agent's id, background description on or off, describe a new or the last photo, what was seen |
+| `S` `S:last` `S:<wav>` `S:auto:0\|1` `S:stop` `S:show` | transcription: status, transcribe, automatic on or off, stop, print the newest transcript |
+| `M:<command>` | memory: `list`, `show:<stamp>`, `del:<stamp>`, `facts`, `delfact:<n>`, `note:<text>`, `place:<text>`, `profile`, `context`, `days`, `purge` |
+| `W:op=...&name=value` | one web-page operation, answered as JSON (used by `scripts/web.ps1`) |
 
 Tuning method that worked: switch on `Z`, speak the phrases, then replay the
 captured windows with `R:` against edited phrase lists (`C:`) and thresholds
@@ -675,7 +690,7 @@ Three changes: the buffer is 4 KB (16 KB cost too much internal RAM: the start-u
 15 KB), the bridge sends a long line 256 bytes at a time with 30 ms between, and any text to be stored comes
 with its byte length and is refused if it arrives a different size. Internal RAM free with the server running:
 94 KB online and idle.
-The browser's own lazy image loading never fired in the test pane; thumbnails are fetched one at a time by the page.
+The browser's own lazy image loading did not fire in one test browser; thumbnails are fetched one at a time by the page.
 
 Head control on the web page (6 Dec): up, down, left, right and centre on the Remote tab (`op=head`), refused
 while talking, recording, dancing or asleep, when the servos are unpowered or busy. Testing it showed a turn
