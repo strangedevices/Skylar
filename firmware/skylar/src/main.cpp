@@ -566,6 +566,11 @@ static void serialConsole() {
         } else LOGF("scribe: %s", Scribe::statusText());
         break;
       }
+      case 'V': {                                                                          // V:<from>|<to> rename a file on the card (a restart re-reads the memory index)
+        String v = arg(); int bar = v.indexOf('|');
+        if (bar > 0) { String from = v.substring(0, bar), to = v.substring(bar + 1); bool ok = SD.exists(from) && !SD.exists(to) && SD.rename(from, to); LOGF("card: %s -> %s %s", from.c_str(), to.c_str(), ok ? "renamed" : "NOT renamed"); }
+        break;
+      }
       case 'M': Memory::console(arg()); break;                                             // M:list and friends: what Skylar remembers
       case 'D': Serial.println("--- /skylar ---"); listTree("/skylar", 0); Serial.println("--- end ---"); break;
       default: break;

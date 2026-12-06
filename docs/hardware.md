@@ -621,3 +621,16 @@ Each new recording is transcribed when Skylar is next online and not recording (
 recordings already on the card are sent only when asked for (a tap on the Archive page, `S:<path>`, or the
 agent's `last_recording`). Serial: `S` status, `S:last`, `S:<wav path>`, `S:show`, `S:stop`.
 "The newest recording" prefers dated folders: ones made while the clock was unset ("undated") sort first.
+
+## RTC reads, again, 6 Dec 2026
+
+The first guard (24 Nov) took any reading in a plausible range and within a year of the last good one. That
+was not enough: after two weeks the card held daily log files, two photos, three descriptions and one
+conversation dated 2027 (and one log line dated 2027-06-01). A wrong bit in the year is still a valid date,
+and anything stamped in that quarter second kept it. The conversation then sorted as the newest for good.
+
+`Clock::now()` now takes a reading only if it agrees, within 3 s, with the last good reading plus the time
+elapsed by `millis()`. One that disagrees is held until two more agree with it: a real change (the clock set
+by hand or from the network) does, a glitch does not. The same rule covers start-up, when there is nothing to
+compare with. The rejected count in the `q` status rises by about one a minute.
+Serial `V:<from>|<to>` renames a file on the card; it was used to put the misdated files back in 2026.
