@@ -13,6 +13,7 @@ class ArchiveScreen : public Screen {
   void onPanelRelease(int16_t x, int16_t y, bool wasClick) override;
   void showNewestImage();         // select the most recent image
   void step(int delta);           // +1 older, -1 newer
+  void refresh() { _dirty = true; }
  private:
   int _index = 0;
   bool _dirty = true;

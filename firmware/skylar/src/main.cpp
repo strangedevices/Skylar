@@ -26,6 +26,7 @@
 #include "core/Mem.h"
 #include "core/Memory.h"
 #include "core/Eyes.h"
+#include "core/Scribe.h"
 #include "core/Archive.h"
 #include "core/VoiceCache.h"
 #include "core/Settings.h"
@@ -181,6 +182,52 @@ static bool newestPhoto(char* out, size_t n) {
   for (auto& it : Archive::items()) if (it.kind == Archive::Kind::Image) { strncpy(out, it.path, n - 1); out[n - 1] = 0; return true; }
   return false;
 }
+// ---- Scribe: recordings into words (core/Scribe) ----
+static char scribePending[96] = "";         // a recording just made, waiting to be transcribed
+// The newest recording on the card, as the path of its WAV.
+static bool newestRecording(char* out, size_t n) {
+  if (Recorder::lastWav()[0] && SD.exists(Recorder::lastWav())) { strncpy(out, Recorder::lastWav(), n - 1); out[n - 1] = 0; return true; }   // made this run
+  // Otherwise the latest dated folder, found by name: a full archive scan takes seconds
+  // and this is asked for in the middle of a conversation.
+  auto newestIn = [](const char* dir, char* best, size_t bn) {
+    best[0] = 0;
+    File d = SD.open(dir);
+    if (!d) return;
+    for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+      const char* nm = f.name(); const char* slash = strrchr(nm, '/'); if (slash) nm = slash + 1;
+      if (f.isDirectory() && isdigit((uint8_t)nm[0]) && strcmp(nm, best) > 0) { strncpy(best, nm, bn - 1); best[bn - 1] = 0; }
+    }
+    d.close();
+  };
+  char day[24], dayPath[64], session[40];
+  newestIn("/skylar/recordings", day, sizeof day);
+  if (day[0]) {
+    snprintf(dayPath, sizeof dayPath, "/skylar/recordings/%s", day);
+    newestIn(dayPath, session, sizeof session);
+    if (session[0]) { snprintf(out, n, "%s/%s/audio.wav", dayPath, session); if (SD.exists(out)) return true; }
+  }
+  // Only recordings made with the clock unset: fall back to the archive's order.
+  if (Archive::lastScanMs() == 0) Archive::rescan();
+  for (auto& it : Archive::items()) if (it.kind == Archive::Kind::Recording) { snprintf(out, n, "%s/audio.wav", it.path); return true; }
+  return false;
+}// What the last recording said, for the agent. Starts the transcription if there is none yet.
+static void lastRecordingText(char* out, size_t n) {
+  char wav[112];
+  if (!newestRecording(wav, sizeof wav)) { snprintf(out, n, "there are no recordings on the card"); return; }
+  char p[112]; Scribe::transcriptPath(wav, p, sizeof p);
+  File f = SD.open(p, FILE_READ);
+  if (f) {
+    int k = snprintf(out, n, "The most recent recording (%s). ", wav);
+    size_t got = f.read((uint8_t*)out + k, n - 1 - k); out[k + got] = 0;
+    if (f.available()) snprintf(out + n - 60, 60, " ... (the transcript goes on; this is the first part)");
+    f.close();
+    return;
+  }
+  if (Scribe::busy() && !strcmp(Scribe::current(), wav)) { snprintf(out, n, "the most recent recording is being transcribed right now (%d percent sent): ask again in a little while", (int)(Scribe::progress() * 100)); return; }
+  if (Scribe::start(wav)) snprintf(out, n, "the most recent recording had not been transcribed; that has just been started and takes roughly a quarter of the recording's length. Ask again shortly");
+  else snprintf(out, n, "the most recent recording has no transcript and one could not be started just now (%s)", Scribe::statusText());
+}
+
 // The agent's skylar_eyes tool. Looking takes a few seconds: the result is sent when the description arrives.
 static void eyesAction(const Agent::Call& c, char* big, size_t bigLen) {
   Personality::noteActivity();
@@ -379,6 +426,7 @@ void setup() {
   Memory::begin();
   stage("memory");
   Eyes::begin();
+  Scribe::begin();
   Speech::begin();
   stage("speech");
   Proximity::begin();
@@ -454,6 +502,7 @@ static void serialConsole() {
         if (Range::ok()) LOGF("status: range %d mm (ToF on port A, %lu readings)", Range::mm(), (unsigned long)Range::readings());
         LOGF("status: remembers %s", Memory::statusText());
         LOGF("status: eyes %s", Eyes::statusText());
+        LOGF("status: scribe %s", Scribe::statusText());
         LOGF("status: memory internal %u KB free (largest block %u KB, lowest ever %u KB), PSRAM %u KB free, TLS in PSRAM %u KB", (unsigned)(Mem::internalFree() / 1024),
              (unsigned)(Mem::internalLargest() / 1024), (unsigned)(Net::internalMinEver() / 1024), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(Mem::tlsInPsram() / 1024));
         Log::printStats();
@@ -500,6 +549,21 @@ static void serialConsole() {
           else if (!eyesStart(path, q.c_str(), kEyesSerial)) LOGF("eyes: not started (%s)", Eyes::statusText());
         } else if (v == "seen") { static char* t = nullptr; if (!t) t = (char*)heap_caps_malloc(2300, MALLOC_CAP_SPIRAM); if (t) { Memory::recallSeen(-1, t, 2300); Serial.println("--- seen ---"); for (size_t i = 0, n = strlen(t); i < n; i += 64) { Serial.write((const uint8_t*)t + i, std::min<size_t>(64, n - i)); delay(4); } Serial.println("--- end ---"); } }
         else LOGF("eyes: %s", Eyes::statusText());
+        break;
+      }
+      case 'S': {                                                                          // S status | S:last | S:<wav path> | S:auto:0|1 | S:stop | S:show (the newest transcript)
+        String v = arg(); char wav[112] = "";
+        if (v.startsWith("auto:")) Scribe::setAutomatic(v.substring(5).toInt() != 0);
+        else if (v == "stop") Scribe::cancel("asked to");
+        else if (v == "show") {
+          char p[112];
+          if (newestRecording(wav, sizeof wav)) { Scribe::transcriptPath(wav, p, sizeof p); File f = SD.open(p, FILE_READ); Serial.printf("--- transcript %s ---\n", p);
+            if (f) { char b[64]; int n; while ((n = f.read((uint8_t*)b, sizeof b)) > 0) { Serial.write((const uint8_t*)b, n); delay(4); } f.close(); } else Serial.println("(none)");
+            Serial.println("--- end ---"); }
+        } else if (v == "last" || v.startsWith("/")) {
+          if (v == "last") newestRecording(wav, sizeof wav); else strncpy(wav, v.c_str(), sizeof wav - 1);
+          if (!wav[0] || !Scribe::start(wav)) LOGF("scribe: not started (%s)", Scribe::statusText());
+        } else LOGF("scribe: %s", Scribe::statusText());
         break;
       }
       case 'M': Memory::console(arg()); break;                                             // M:list and friends: what Skylar remembers
@@ -604,7 +668,8 @@ void loop() {
       static char* big = nullptr; constexpr size_t kBig = 2300;
       if (!big) big = (char*)heap_caps_malloc(kBig, MALLOC_CAP_SPIRAM);
       while (Agent::pollCall(c)) {
-        if (!strcmp(c.tool, "skylar_memory") && big) { Personality::noteActivity(); bool ok = Memory::tool(c.action, c.text, c.days, big, kBig); Agent::actionResult(c.id, big, !ok); }
+        if (!strcmp(c.tool, "skylar_memory") && big && !strcmp(c.action, "last_recording")) { Personality::noteActivity(); lastRecordingText(big, kBig); Agent::actionResult(c.id, big); }
+        else if (!strcmp(c.tool, "skylar_memory") && big) { Personality::noteActivity(); bool ok = Memory::tool(c.action, c.text, c.days, big, kBig); Agent::actionResult(c.id, big, !ok); }
         else if (!strcmp(c.tool, "skylar_eyes") && big) eyesAction(c, big, kBig);
         else agentAction(c.id, c.action);
       }
@@ -626,6 +691,19 @@ void loop() {
           if (!Memory::seenFor(eyesPending, big, kBig) && eyesStart(eyesPending, "", kEyesBackground)) lastBackground = millis();
           eyesPending[0] = 0;
         } }
+      // Scribe: each new recording is transcribed when Skylar is next online and not recording.
+      { static Recorder::State recWas = Recorder::State::Idle;
+        auto recNow = Recorder::state();
+        if (recWas == Recorder::State::Recording && recNow != Recorder::State::Recording && Recorder::lastWav()[0]) strncpy(scribePending, Recorder::lastWav(), sizeof scribePending - 1);
+        recWas = recNow;
+        Scribe::update(now);
+        if (recNow == Recorder::State::Recording) Scribe::cancel("a recording started");
+        if (scribePending[0] && Scribe::automatic() && Scribe::configured() && Net::online() && !Scribe::busy() && recNow == Recorder::State::Idle && !Interview::active()) {
+          Scribe::start(scribePending);       // an unusable file is not tried again
+          scribePending[0] = 0;
+        }
+        bool sok; char spath[96];
+        if (Scribe::poll(sok, spath, sizeof spath) && sok && shell.current() == &archiveScreen) archiveScreen.refresh(); }
       // Once connected, tell the agent what it remembers.
       static Agent::State before = Agent::State::Idle;
       auto cur = Agent::state();

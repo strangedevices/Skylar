@@ -167,7 +167,7 @@ For two people facing each other across Skylar.
 ```
 /skylar.json                       wifi list, provider keys (see skylar.example.json)
 /skylar/
-  recordings/YYYY-MM-DD/HHMMSS[-interview]/   audio.wav, grab_NNN.jpg
+  recordings/YYYY-MM-DD/HHMMSS[-interview]/   audio.wav, grab_NNN.jpg, transcript.txt
   images/                          img_*.jpg (snaps), look_*.jpg (look-around)
   log/YYYY-MM-DD.txt               activity log
   listen/win-NNN.wav               listening windows, only when capture is switched on
@@ -201,6 +201,7 @@ partition (`partitions_skylar.csv`); no OTA.
 | Agent | the online voice agent: secure WebSocket, turn-taking audio, the three client tools |
 | Memory | profile, notes, conversation transcripts and summaries, things seen; what the agent is told on connect |
 | Eyes | a photo into words, through the second (text-only) agent |
+| Scribe | a recording into words (ElevenLabs speech-to-text), saved beside the audio |
 | Mem | keeps internal RAM free: secure-connection buffers go to PSRAM |
 | Settings, Config, Clock, Log | flash preferences, `/skylar.json`, validated RTC, activity log |
 
@@ -244,7 +245,12 @@ microphone and speaker cannot run together on this board.
    model describes a photo in about six seconds (`skylar_eyes`); look-around
    photos are described in the background when online and idle. The voice
    agent hears the description, it never sees the picture.
-5. **Transcription** of recordings and interviews, saved beside the audio.
+5. **Transcription**: built 6 Dec. Each new recording and interview is sent
+   to ElevenLabs Scribe when Skylar is next online and saved beside the audio
+   as `transcript.txt`, split by speaker. The Archive page shows it (tap a
+   recording that has none to make one) and the agent reads the last one
+   through `skylar_memory`. Still to do: a summary kept in memory, and the
+   backlog of older recordings.
 6. **Tethered mode**: a USB serial link to a host program supplying LLM, STT
    and TTS.
 7. **Archive search** by date, tag and caption.

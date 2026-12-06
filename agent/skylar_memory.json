@@ -1,7 +1,7 @@
 {
   "type": "client",
   "name": "skylar_memory",
-  "description": "Skylar's own long-term memory, kept on the robot's memory card. remember: keep one fact for good, written in the text field as a full sentence that will make sense on its own later (use it when the person says \"remember this\" or \"remember that ...\", or tells you something lasting about themselves). remember_place: keep where you both are right now, when the person says \"we are at ...\". recall_sessions: summaries of earlier conversations; leave days_ago out for the most recent few, or give 1 for yesterday, 2 for the day before, and so on. recall_notes: everything you were asked to remember.",
+  "description": "Skylar's own long-term memory, kept on the robot's memory card. remember: keep one fact for good, written in the text field as a full sentence that will make sense on its own later (use it when the person says \"remember this\" or \"remember that ...\", or tells you something lasting about themselves). remember_place: keep where you both are right now, when the person says \"we are at ...\". recall_sessions: summaries of earlier conversations; leave days_ago out for the most recent few, or give 1 for yesterday, 2 for the day before, and so on. recall_notes: everything you were asked to remember. last_recording: the words of the most recent recording or interview you made, as a transcript; if it has not been transcribed yet this starts that, and you should say it will be ready shortly.",
   "response_timeout_secs": 10,
   "parameters": {
     "type": "object",
@@ -16,7 +16,8 @@
           "remember",
           "remember_place",
           "recall_sessions",
-          "recall_notes"
+          "recall_notes",
+          "last_recording"
         ]
       },
       "text": {

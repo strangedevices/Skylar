@@ -3,6 +3,8 @@
 #include "../core/Archive.h"
 #include "../core/Recorder.h"
 #include "../core/Log.h"
+#include "../core/Scribe.h"
+#include "../core/Net.h"
 
 using Archive::Kind;
 
@@ -79,12 +81,22 @@ void ArchiveScreen::onPanelDrag(int16_t, int16_t, int16_t dx, int16_t) {
   if (_dragAcc < -60) { step(-1); _dragAcc = 0; }
 }
 
-void ArchiveScreen::onPanelRelease(int16_t, int16_t, bool) { _dragAcc = 0; }
+void ArchiveScreen::onPanelRelease(int16_t, int16_t, bool wasClick) {
+  _dragAcc = 0;
+  // A tap on a recording that has no transcript asks for one.
+  const auto& items = Archive::items();
+  if (!wasClick || items.empty() || items[_index].kind != Kind::Recording) return;
+  char wav[112]; snprintf(wav, sizeof wav, "%s/audio.wav", items[_index].path);
+  if (Scribe::hasTranscript(wav) || Scribe::busy()) return;
+  if (Scribe::start(wav)) strcpy(_note, "transcribing"); else strcpy(_note, Net::online() ? "cannot transcribe this" : "not online");
+  _noteUntil = millis() + 2500; _dirty = true;
+}
 
 void ArchiveScreen::draw(LGFX_Sprite& p, uint32_t now) {
   bool confirmExpired = _confirmUntil && now > _confirmUntil;
   if (confirmExpired) { _confirmUntil = 0; _dirty = true; }
   if (_noteUntil && now > _noteUntil) { _noteUntil = 0; _dirty = true; }
+  { static uint32_t lastTick = 0; if (Scribe::busy() && now - lastTick > 700) { lastTick = now; _dirty = true; } }
   static Recorder::State lastState = Recorder::State::Idle;
   if (Recorder::state() != lastState) { lastState = Recorder::state(); _dirty = true; }
   if (!_dirty) return;
@@ -114,9 +126,30 @@ void ArchiveScreen::draw(LGFX_Sprite& p, uint32_t now) {
     p.setTextSize(1); p.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     char info[48]; snprintf(info, sizeof info, "audio %lu KB, %d image grabs", (unsigned long)(it.bytes / 1024), it.grabs);
     p.drawString(info, 20, 100);
-    if (it.grabs > 0) {
-      char g[128]; snprintf(g, sizeof g, "%s/grab_000.jpg", it.path);
-      drawJpgFromSd(p, g, 60, 120, 120, 90, 0.375f);
+    // The transcript, when there is one, takes the place of the thumbnail.
+    char wav[112]; snprintf(wav, sizeof wav, "%s/audio.wav", it.path);
+    char tp[112]; Scribe::transcriptPath(wav, tp, sizeof tp);
+    File tf = SD.open(tp, FILE_READ);
+    if (tf) {
+      tf.readStringUntil('\n'); tf.readStringUntil('\n');             // the header line and the blank after it
+      char t[400]; size_t k = tf.read((uint8_t*)t, sizeof t - 1); t[k] = 0; tf.close();
+      for (char* c = t; *c; ++c) if ((uint8_t)*c < 32 || (uint8_t)*c > 126) *c = ' ';
+      p.setTextColor(TFT_WHITE, TFT_BLACK);
+      for (int line = 0, at = 0; line < 9 && t[at]; ++line) {
+        while (t[at] == ' ') ++at;
+        int n = 0, sp = -1; while (t[at + n] && n < 38) { if (t[at + n] == ' ') sp = n; ++n; }
+        if (t[at + n] && t[at + n] != ' ' && sp > 0) n = sp;
+        char b[40]; memcpy(b, t + at, n); b[n] = 0; p.drawString(b, 6, 116 + line * 10);
+        at += n;
+      }
+    } else {
+      if (it.grabs > 0) {
+        char g[128]; snprintf(g, sizeof g, "%s/grab_000.jpg", it.path);
+        drawJpgFromSd(p, g, 60, 120, 120, 90, 0.375f);
+      }
+      p.setTextColor(TFT_DARKGREY, TFT_BLACK);
+      if (Scribe::busy() && !strcmp(Scribe::current(), wav)) { char s[40]; snprintf(s, sizeof s, "transcribing, %d%% sent", (int)(Scribe::progress() * 100)); p.setTextColor(TFT_YELLOW, TFT_BLACK); p.drawString(s, 20, 108); }
+      else if (Net::online()) p.drawString("tap to transcribe", 20, 108);
     }
     if (Recorder::state() == Recorder::State::Playing) { p.setTextColor(TFT_GREEN, TFT_BLACK); p.drawString("playing", 20, 214); }
   }

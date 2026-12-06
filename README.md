@@ -22,8 +22,12 @@ and behaviours driven by touch, proximity and movement.
 - **One voice.** Its stock phrases are fetched once in the agent's voice and
   kept on the card, so the offline and online Skylar sound alike.
 
-Not built yet: a USB tether to a host program, a second voice provider,
-transcription of recordings, and on-device vision. See `docs/spec.md`.
+- **Transcripts.** Each recording and interview is written out as text beside
+  its audio (ElevenLabs Scribe), split by speaker, and the agent can read the
+  last one back or sum it up.
+
+Not built yet: a USB tether to a host program, a second voice provider, and
+on-device vision. See `docs/spec.md`.
 
 ## What leaves the device
 
@@ -35,7 +39,9 @@ With them, and only while online:
 - what Skylar remembers (the profile, notes and the last summary) is sent to
   the agent at the start of each conversation;
 - photos go to the eyes agent when Skylar is asked what it sees and, unless
-  switched off (`E:bg:0` on the serial console), for each look-around photo.
+  switched off (`E:bg:0` on the serial console), for each look-around photo;
+- each new recording goes to ElevenLabs to be transcribed, unless switched
+  off (`S:auto:0`); older recordings only when asked for.
 
 Photos, recordings, transcripts and the profile stay on the card and are never
 part of this repository.

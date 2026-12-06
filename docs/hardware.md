@@ -596,3 +596,28 @@ whether it failed connecting, sending or waiting.
 Spoken test (clip made from text with `G:text:<sentence>`, then `g`): "what can you see right now?" led to
 `look_now`, a description 5.4 s later, and the agent saying it. Speech from a radio in the room ran into the
 transcript and held the turn open for 18 s: the server waits for the talking to stop.
+
+## Transcription, 6 Dec 2026 (`core/Scribe`)
+
+Recordings are transcribed by ElevenLabs Scribe (`POST /v1/speech-to-text`, multipart, `model_id=scribe_v3`,
+`diarize=true`). Bench findings:
+
+- **mu-law is enough.** A WAV with format tag 7 (mu-law, 8 bits, 16 kHz) is accepted and gave the same
+  transcript as 16-bit PCM at half the bytes, so the file is converted as it is read: 16 KB for each second.
+- **Upload speed** from the device over the phone hotspot: 45 to 60 KB/s. A 64 s recording went up in 21 s and
+  the text came back 1.4 s after the last byte; a 56 s interview took 16 s in all.
+- **The reply is mostly per-word timing**, about 530 bytes for each second of audio even with
+  `timestamps_granularity=none` (the `words` array still comes). It is never held: each word object is picked
+  out of the stream as it arrives, so a long recording needs no large buffer. A change of `speaker_id` starts a
+  new paragraph with the time.
+- **Interviews must not be sent as two channels.** `use_multi_channel` treats each channel as one speaker, but
+  the two microphones are a few centimetres apart and both hear both people: a 56 s test came back as 303
+  paragraphs, every word twice ("Left: Source / Right: source / Left: the / Right: the"). The channels are
+  mixed to one and the speakers told apart by voice: the same recording gave 2 paragraphs.
+- The card belongs to the main loop, so it reads and converts 32 KB of the file at a time and hands each
+  piece to the network task.
+
+Each new recording is transcribed when Skylar is next online and not recording (`S:auto:0` stops that);
+recordings already on the card are sent only when asked for (a tap on the Archive page, `S:<path>`, or the
+agent's `last_recording`). Serial: `S` status, `S:last`, `S:<wav path>`, `S:show`, `S:stop`.
+"The newest recording" prefers dated folders: ones made while the clock was unset ("undated") sort first.
