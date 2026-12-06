@@ -5,9 +5,10 @@ M5Stack StackChan with custom firmware. It is **fall-forward**: always useful
 and interactive on its own, and it reaches for more capable AI whenever a
 Wi-Fi backend or a USB tether is available.
 
-This document describes what is built (local mode, complete as of
-24 Nov 2026) and what comes next. Measurements and the reasons behind the
-engineering choices are in [hardware.md](hardware.md).
+This document describes what is built and what comes next: local mode
+(complete 24 Nov 2026), and online the voice agent, the memory and the eyes
+(25 Nov to 5 Dec 2026). Measurements and the reasons behind the engineering
+choices are in [hardware.md](hardware.md).
 
 ## 1. Tiers
 
@@ -15,10 +16,10 @@ engineering choices are in [hardware.md](hardware.md).
 |---|---|---|---|
 | Local | always (red border) | state-machine personality, voice commands, local speech, recorder, interview, camera, archive, gimbal behaviours, proximity | built |
 | Tethered | USB host program or LAN backend reachable | LLM conversation, STT, better TTS, image captioning through the host's keys | planned |
-| Online | Wi-Fi with internet and keys in config | ElevenLabs voice agent (built); OpenAI voice agent, transcription, cloud vision, captions for the archive (planned) | started |
+| Online | Wi-Fi with internet and keys in config (green border) | ElevenLabs voice agent, memory across conversations, photos described in words, stock phrases in the agent's voice (built); OpenAI voice agent, transcription, captions for the archive (planned) | built, growing |
 
-The tier will be detected continuously and shown by the border colour: green
-online, amber tethered, red local. Moving between tiers must never interrupt a
+The tier is detected continuously and shown by the border colour: green
+online, red local (amber is reserved for tethered). Moving between tiers must never interrupt a
 local function.
 
 ## 2. Screens
@@ -171,15 +172,19 @@ For two people facing each other across Skylar.
   log/YYYY-MM-DD.txt               activity log
   listen/win-NNN.wav               listening windows, only when capture is switched on
   voice/<hash>.pcm                 fixed phrases in the agent's voice (fetched when online)
+  memory/profile.txt               who Skylar lives with (sent from the PC)
+  memory/facts.txt                 notes and places it was asked to keep
+  memory/sessions/<time>.log/.sum  each conversation: what was said, and its title and summary
+  memory/seen/<time>.txt           what a photo showed, in words
 ```
 
-Volume, microphone gain, dance settings and the resting pitch live in the
-ESP32's flash, not on the card. The card is FAT32 and readable on a PC.
+Volume, microphone gain, dance settings, the resting pitch, the lock, the
+purge age and the eyes agent's id live in the ESP32's flash, not on the card. The card is FAT32 and readable on a PC.
 
 ## 9. Firmware architecture
 
 PlatformIO, Arduino core 3.3 (espressif32 8.x), `M5StackChan` BSP on
-`M5Unified` / `M5GFX`, ArduinoJson, ESP-SR MultiNet from the core, SVOX Pico
+`M5Unified` / `M5GFX`, ArduinoJson, pololu VL53L0X, ESP-SR MultiNet from the core, SVOX Pico
 via `lib/picotts` (the esp-picotts submodule). One 10 MB app slot and a model
 partition (`partitions_skylar.csv`); no OTA.
 
@@ -190,10 +195,13 @@ partition (`partitions_skylar.csv`); no OTA.
 | Speech | Pico text-to-speech with a pre-roll buffer; plays a cached phrase when there is one |
 | VoiceCache | fixed phrases in the agent's voice, fetched when online and idle, kept on the card |
 | Recorder, Interview, Camera, Archive, Sound | capture, the interview sequence, stills, the card index, the shutter click |
-| Gimbal, MoveSense, Proximity, TopSensor, Leds | motion, IMU, proximity, the head touch sensor, body LEDs |
+| Gimbal, MoveSense, Proximity, Range, TopSensor, Leds | motion, IMU, proximity (infrared, or the ToF range sensor when fitted), the head touch sensor, body LEDs |
 | Dance | the dance |
 | Net | Wi-Fi from the config, NTP, the online tier; runs in its own task |
-| Agent | the online voice agent: secure WebSocket, turn-taking audio |
+| Agent | the online voice agent: secure WebSocket, turn-taking audio, the three client tools |
+| Memory | profile, notes, conversation transcripts and summaries, things seen; what the agent is told on connect |
+| Eyes | a photo into words, through the second (text-only) agent |
+| Mem | keeps internal RAM free: secure-connection buffers go to PSRAM |
 | Settings, Config, Clock, Log | flash preferences, `/skylar.json`, validated RTC, activity log |
 
 `src/ui` holds the shell (border, columns, screen chain, touch routing) and
@@ -216,20 +224,31 @@ microphone and speaker cannot run together on this board.
    on the face cuts the agent's reply short. The agent, its voice
    and its prompt are set up on the ElevenLabs side; the card holds only
    the agent id and key. Every local
-   voice command is also an action the agent can ask for, through one
-   client tool, `skylar_action`; actions that need the audio path or the
+   voice command is also an action the agent can ask for, through the
+   client tool `skylar_action`; actions that need the audio path or the
    servos for a while (record, play back, interview, dance, look around,
    sleep) run as soon as the agent has said goodbye. The agent's prompt,
-   settings and tool live in `agent/` and are deployed with
+   settings and tools live in `agent/` and are deployed with
    `scripts/agent.ps1`, which takes the action list from the firmware.
-   Still to do: a voice command to start it, the
-   head and face reacting during a conversation, OpenAI, and more internal
-   RAM headroom (16 KB at the low point).
-3. **Transcription** of recordings and interviews, saved beside the audio.
-4. **Tethered mode**: a USB serial link to a host program supplying LLM, STT
+   Online, a hand close to the face opens a conversation that closes itself
+   when nobody speaks; offline the same gesture opens the local listening
+   window. Still to do: a voice command to start it, the head and face
+   reacting during a conversation, a shorter wait before replies, OpenAI.
+3. **Memory**: stage 1 built 26 Nov to 5 Dec. A profile typed on the PC,
+   notes and places the agent is asked to keep (`skylar_memory`), a
+   transcript and summary of every conversation, the Memory page for review,
+   delete and purge. Only conversations and things seen age out. Still to do:
+   things seen on the Memory page, and "insights" worked out upstream from
+   the summaries.
+4. **Eyes**: built 5 Dec. A second, text-only agent on an image-capable
+   model describes a photo in about six seconds (`skylar_eyes`); look-around
+   photos are described in the background when online and idle. The voice
+   agent hears the description, it never sees the picture.
+5. **Transcription** of recordings and interviews, saved beside the audio.
+6. **Tethered mode**: a USB serial link to a host program supplying LLM, STT
    and TTS.
-5. **Archive search** by date, tag and caption.
-6. **Local vision glances** (stretch): face triggering and tracking, and simple
+7. **Archive search** by date, tag and caption.
+8. **Local vision glances** (stretch): face triggering and tracking, and simple
    events such as a raised hand, during look-arounds, gated by ambient light
    and proximity. Feasible in short glances; see
    [vision-feasibility.md](vision-feasibility.md). After Wi-Fi, once the

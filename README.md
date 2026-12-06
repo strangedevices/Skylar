@@ -1,21 +1,66 @@
 # Skylar
 
 An audio and imaging personal companion ("Oni") built on the M5Stack StackChan
-with custom firmware. Fall-forward design: always useful standalone, and it
-will use Wi-Fi or a USB tether to reach extra AI capability when available.
+with custom firmware. Fall-forward design: always useful standalone, and more
+capable whenever it can reach the internet.
 
-Local mode is complete: a face with a personality, voice commands, local
-speech, a recorder, a guided stereo interview, camera, archive, dance, and
-behaviours driven by touch, proximity and movement. Cloud features come next.
+**On its own** Skylar has a face with a personality, voice commands, local
+speech, a recorder, a guided stereo interview, a camera, an archive, a dance,
+and behaviours driven by touch, proximity and movement.
+
+**Online** (Wi-Fi, typically a phone hotspot) it becomes a conversation:
+
+- **A voice agent** (ElevenLabs Conversational AI). The talk button or a hand
+  close to the face opens a conversation; everything the local voice commands
+  can do, the agent can do when asked.
+- **A memory** on the SD card: who it lives with, notes and places it is asked
+  to keep, and a summary of each conversation. Reviewed, deleted and purged on
+  the Memory page.
+- **Eyes.** A second, text-only agent on an image-capable model describes
+  photos in words, so "what can you see?" gets an answer and look-around photos
+  become things it remembers seeing.
+- **One voice.** Its stock phrases are fetched once in the agent's voice and
+  kept on the card, so the offline and online Skylar sound alike.
+
+Not built yet: a USB tether to a host program, a second voice provider,
+transcription of recordings, and on-device vision. See `docs/spec.md`.
+
+## What leaves the device
+
+Nothing, until a Wi-Fi network and keys are put in `/skylar.json` on the card.
+With them, and only while online:
+
+- microphone audio goes to ElevenLabs during a conversation, and ElevenLabs
+  keeps its own record of each conversation;
+- what Skylar remembers (the profile, notes and the last summary) is sent to
+  the agent at the start of each conversation;
+- photos go to the eyes agent when Skylar is asked what it sees and, unless
+  switched off (`E:bg:0` on the serial console), for each look-around photo.
+
+Photos, recordings, transcripts and the profile stay on the card and are never
+part of this repository.
+
+## Hardware
+
+M5Stack StackChan (SKU K151) with a CoreS3 head and a microSD card. Optional:
+an M5Stack ToF unit (VL53L0X) on PORT.A, mounted on the head facing forward.
+With it, approach and noticing work from measured distance; without it they
+use the head's infrared proximity sensor, which does not work in daylight.
 
 ## Layout
 
 - `docs/spec.md` - what Skylar does and what comes next.
-- `docs/hardware.md` - the hardware, pin maps, and measured findings behind
-  the engineering choices. Read it before touching audio, listening or motion.
+- `docs/hardware.md` - the hardware, pin maps, the serial console, and the
+  measured findings behind the engineering choices. Read it before touching
+  audio, listening, motion or the network code.
 - `docs/vision-feasibility.md` - can local vision models be part of Skylar? Measurements and a recommendation.
 - `docs/skylar.example.json` - template for `/skylar.json` on the SD card.
 - `firmware/skylar` - the firmware.
+- `agent/` - the voice agent as files: its prompt, settings and the three
+  tools the firmware answers (`skylar_action`, `skylar_memory`, `skylar_eyes`).
+  `agent/eyes/` is the second agent that describes photos.
+- `scripts/` - PowerShell 7 scripts that deploy `agent/` to ElevenLabs and
+  talk to the robot's memory over USB (below).
 - `firmware/lib/picotts` - PlatformIO wrapper for the SVOX Pico engine.
 - `firmware/third_party/esp-picotts` - git submodule (DiUS, Apache 2.0).
 - `firmware/hello`, `firmware/bench-*` - bring-up and bench sketches kept as
@@ -26,6 +71,7 @@ behaviours driven by touch, proximity and movement. Cloud features come next.
   | hello | display, speaker, SD, I2C scan of head and body |
   | bench-yaw | servo yaw feedback and its dead zone |
   | bench-audio | microphone corrupted while the speaker runs |
+  | bench-duplex | microphone and speaker on one shared I2S port, and how loud Skylar's own voice is in its microphones |
   | bench-touch | top touch sensor phantom presses |
   | bench-tts | Pico text-to-speech timing |
   | bench-camera | camera sharing the internal I2C bus |
@@ -48,10 +94,47 @@ pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 --port COM4 write_fl
 ```
 
 The upload port is set to COM4 in the `platformio.ini` files. An SD card is
-expected; Skylar creates its `/skylar` folders on first use.
+expected; Skylar creates its `/skylar` folders on first use. That is all the
+local mode needs.
+
+## Going online
+
+1. **The card.** Copy `docs/skylar.example.json` to the card as `/skylar.json`
+   and fill in the Wi-Fi networks (2.4 GHz only), an ElevenLabs API key and
+   the voice agent's id. The border turns green when Skylar is online.
+2. **The voice agent.** Create an agent in the ElevenLabs dashboard, then copy
+   `agent/elevenlabs.env.example` to `secrets/elevenlabs.env` (ignored by git)
+   with the key and that agent's id. From then on the agent is edited here:
+
+   ```
+   pwsh scripts/agent.ps1 status     what differs from the live agent
+   pwsh scripts/agent.ps1 deploy     push agent/ to it (live at once)
+   ```
+
+   `deploy` sets the prompt, model, voice and turn-taking from `agent/`, and
+   creates the three tools. The list of actions comes from the firmware source,
+   so the two cannot drift. `agent/agent.json` names the voice and model this
+   Skylar uses; change them to your own.
+3. **Eyes** (optional).
+
+   ```
+   pwsh scripts/eyes.ps1 create      make the second agent on your account
+   pwsh scripts/eyes.ps1 send        give its id to the robot on the serial port
+   ```
+
+4. **Who it lives with** (optional). Copy `agent/profile.example.md` to
+   `secrets/profile.md`, fill it in, and send it:
+
+   ```
+   pwsh scripts/memory.ps1 push      the profile, typed so names are right
+   pwsh scripts/memory.ps1 list      conversations it remembers
+   ```
+
+Conversations use the ElevenLabs account's paid minutes.
 
 ## Licences
 
-Firmware in this repository is the author's own. `src/core/sr/sky_sr.c` is a
-modified copy of arduino-esp32's ESP_SR layer (LGPL-2.1). The Pico engine
-comes from esp-picotts (Apache 2.0) with its SVOX language data.
+This repository is under the MIT licence (see `LICENSE`). `src/core/sr/sky_sr.c`
+is a modified copy of arduino-esp32's ESP_SR layer (LGPL-2.1). The Pico engine
+comes from esp-picotts (Apache 2.0) with its SVOX language data. The ToF
+sensor is driven by pololu's VL53L0X library (MIT), fetched by PlatformIO.
